@@ -272,4 +272,48 @@ async function renewvmess(username, exp, quota, limitip, serverId) {
   }
   
 
-  module.exports = { renewshadowsocks, renewtrojan, renewvless, renewvmess, renewssh };
+  async function renewnoobz(username, exp, quota, limitip, serverId) {
+  console.log(`Renewing NoobzVPN account for ${username} with expiry ${exp} days, quota ${quota} GB, limit IP ${limitip} on server ${serverId}`);
+  if (/\s/.test(username) || /[^a-zA-Z0-9_]/.test(username)) {
+    return '❌ Username tidak valid. Mohon gunakan hanya huruf, angka, dan underscore tanpa spasi.';
+  }
+  return new Promise((resolve) => {
+    db.get('SELECT * FROM Server WHERE id = ?', [serverId], (err, server) => {
+      if (err || !server) {
+        return resolve('❌ Gagal: Server tidak ditemukan. Silakan coba lagi.');
+      }
+      const domain = server.domain;
+      const auth = server.auth;
+      const param = `:5888/renewnoobz?user=${username}&exp=${exp}&quota=${quota}&iplimit=${limitip}&auth=${auth}`;
+      const url = `http://${domain}${param}`;
+      axios.get(url)
+        .then(response => {
+          if (response.data.status === "success") {
+            const nbData = response.data.data;
+            const msg = `
+─────────────────────
+❇️ *RENEW NOOBZVPN PREMIUM* ❇️
+─────────────────────
+┌────────────────────
+│ Username: \`${username}\`
+│ Kadaluarsa: \`${nbData.expired}\`
+│ Kuota: \`${nbData.quota === '0 GB' ? 'Unlimited' : nbData.quota}\`
+│ Batas Device: \`${nbData.ip_limit === '0' ? 'Unlimited' : nbData.ip_limit}\`
+└────────────────────
+✅ *Akun berhasil diperbarui* ✨
+*Makasih sudah pakai layanan kami*
+`;
+            return resolve(msg);
+          } else {
+            return resolve(`❌ Gagal: ${response.data.message}`);
+          }
+        })
+        .catch(error => {
+          console.error('Error saat memperbarui NoobzVPN:', error);
+          return resolve('❌ Gagal memperbarui NoobzVPN. Silakan coba lagi nanti.');
+        });
+    });
+  });
+}
+
+module.exports = { renewshadowsocks, renewtrojan, renewvless, renewvmess, renewssh, renewnoobz };

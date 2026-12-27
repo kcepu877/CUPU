@@ -222,6 +222,35 @@ ${linkBlocks}──────────────────────
 // ============================================================
 
 const TYPES = {
+  noobz: {
+    label: 'NoobzVPN',
+    paths: { trial: 'trialnoobz', create: 'createnoobz' },
+    params: (ctx) => ({
+      user: ctx.username,
+      password: ctx.password,
+      exp: ctx.exp,
+      quota: ctx.quota,
+      iplimit: ctx.iplimit,
+    }),
+    buildMessage: ({ domain, domainCfLine }, d) => `
+──────────────────────
+              *✨NOOBZVPN ACCOUNT✨*
+──────────────────────
+*Domain* : \`${domain}\`
+${domainCfLine}*Username* : \`${d.username}\`
+*Password* : \`${d.password}\`
+*Port TCP* : \`8585\`
+*Quota* : \`${d.quota === '0 GB' ? 'Unlimited' : d.quota}\`
+*Device Limit*: \`${formatIpLimit(d.ip_limit)}\`
+*Expired* : \`${d.expired}\`
+──────────────────────
+🫧*Payload*:
+\`GET / HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]\`
+──────────────────────
+🫧*Save Account*: [Click Link](https://${domain}:81/noobz-${d.username}.txt)
+──────────────────────
+✨ Selamat menggunakan layanan kami! ✨`,
+  },
   ssh: {
     label: 'SSH',
     paths: { trial: 'trialssh', create: 'createssh' },
@@ -464,7 +493,24 @@ function createtrojan(username, exp, quota, iplimit, serverId) {
 }
 
 
+function trialnoobz(username, password, exp, quota, iplimit, serverId) {
+  return createAccount('noobz', true, { username, password, exp, quota, iplimit, serverId });
+}
+function createnoobz(username, password, exp, quota, iplimit, serverId) {
+  return createAccount('noobz', false, { username, password, exp, quota, iplimit, serverId });
+}
+function buildAccountMessage(type, server, d) {
+  const cfg = TYPES[type];
+  if (!cfg) return '';
+  const domain = server.domain;
+  const domainCf = (server.domain_cf || '').trim();
+  const domainCfLine = domainCf ? `*CloudFront* : \`${domainCf}\`\n` : '';
+  return cfg.buildMessage({ domain, domainCf, domainCfLine }, d);
+}
 module.exports = {
+  buildAccountMessage,
+  trialnoobz,
+  createnoobz,
   trialssh, trialvmess, trialvless, trialtrojan,
   createssh, createvmess, createvless, createtrojan,
 };
