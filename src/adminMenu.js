@@ -10,6 +10,7 @@ const {
   userState,
 } = require('./config');
 const { formatRupiah } = require('./utils');
+const { registerAdminAccounts, setAutoKickConfig, renderAdminUserList } = require('../modules/adminAccounts');
 
 async function sendAdminMenu(ctx) {
   const config = loadButtonConfig();
@@ -53,6 +54,7 @@ async function sendAdminMenu(ctx) {
     [{ text: '📊 Edit Quota', callback_data: 'editserver_quota' }, { text: '📶 Edit Limit IP', callback_data: 'editserver_limit_ip' }],
     [{ text: '🔢 Edit Batas Create', callback_data: 'editserver_batas_create_akun' }, { text: '🔢 Edit Total Create', callback_data: 'editserver_total_create_akun' }],
     [{ text: '💵 Tambah Saldo', callback_data: 'addsaldo_user' }, { text: '📋 List Server', callback_data: 'listserver' }],
+    [{ text: '👥 Cek User', callback_data: 'adm_users_1_all' }],
     [{ text: '♻️ Reset Server', callback_data: 'resetdb' }, { text: 'ℹ️ Detail Server', callback_data: 'detailserver' }],
     [{ text: '🎁 Set Bonus TopUp', callback_data: 'bonus_topup_setting' }, { text: '📜 Log Bonus TopUp', callback_data: 'log_bonus_topup' }],
     [{ text: `${config.topup_saldo !== false ? "✅" : "❌"} Topup QRIS DANA`, callback_data: "toggle_topup_saldo" }],
@@ -146,41 +148,59 @@ function registerAdminMenu(bot) {
     if (!adminIds.includes(ctx.from.id)) {
       return ctx.reply('⚠️ Anda tidak memiliki izin untuk menggunakan perintah ini.', { parse_mode: 'Markdown' });
     }
-    const helpMessage = `
-*📋 Daftar Perintah:*
+    const helpMessage = `📋 *DAFTAR LENGKAP PERINTAH BOT*
 
-1. /start - Mengaktifkan bot.
-2. /menu - Menampilkan daftar menu bot.
-3. /admin - Menampilkan fitur-fitur admin.
-4. /broadcast - Kirim pesan siaran ke semua pengguna.
-5. /addserver - Menambahkan server baru.
-6. /addsaldo - Menambahkan saldo ke akun pengguna.
-7. /kurangisaldo - Mengurangi saldo user.
-8. /resetsaldo - Mengatur ulang saldo user.
-9. /listsaldo - Menampilkan daftar saldo user.
-10. /ceksaldo - Melihat saldo user.
-11. /editharga - Mengedit harga layanan.
-12. /editnama - Mengedit nama server.
-13. /editdomain - Mengedit domain server.
-14. /editauth - Mengedit auth server.
-15. /editlimitquota - Mengedit batas quota server.
-16. /editlimitip - Mengedit batas IP server.
-17. /editlimitcreate - Mengedit batas pembuatan akun server.
-18. /edittotalcreate - Mengedit total pembuatan akun server.
-19. /hapuslog - Menghapus log bot.
-20. /unlimitedtrial - Memberikan akses trial unlimited ke user.
-21. /removeunlimitedtrial - Mencabut akses trial unlimited dari user.
-22. /listunlimitedtrial - Melihat daftar user yang memiliki trial unlimited.
-23. /setreseller - Mengubah role user menjadi reseller.
-24. /unsetreseller - Mengubah role reseller menjadi member biasa.
-25. /listreseller - Melihat daftar semua reseller.
-26. /setdiskonreseller - Mengatur persentase diskon untuk reseller.
-27. /resetdiskonreseller - Mereset persentase diskon reseller ke 0%.
-28. /helpadmin - Menampilkan daftar perintah admin.
+👤 *UMUM & MENU UTAMA*
+1. \`/start\` — Menampilkan ringkasan store & memulai bot
+2. \`/menu\` — Membuka menu utama layanan VPN
+3. \`/admin\` — Membuka panel dashboard admin
+4. \`/helpadmin\` — Menampilkan daftar lengkap perintah ini
 
-📝 *Catatan:* Gunakan perintah ini dengan format yang benar untuk menghindari kesalahan.
-`;
-    ctx.reply(helpMessage, { parse_mode: 'Markdown' });
+💰 *MANAJEMEN SALDO USER*
+5. \`/addsaldo <user_id> <jumlah>\` — Menambah saldo user
+6. \`/kurangisaldo <user_id> <jumlah>\` — Mengurangi saldo user
+7. \`/resetsaldo <user_id>\` — Mereset saldo user menjadi 0
+8. \`/ceksaldo <user_id>\` — Mengecek saldo user tertentu
+9. \`/listsaldo\` — Menampilkan daftar saldo seluruh user
+
+🏆 *RESELLER & TRIAL UNLIMITED*
+10. \`/setreseller <user_id>\` — Mengubah role user menjadi Reseller
+11. \`/unsetreseller <user_id>\` — Mengubah role Reseller menjadi Member
+12. \`/listreseller\` — Menampilkan daftar seluruh Reseller
+13. \`/inforeseller\` — Melihat aturan diskon, min topup & target reseller
+14. \`/setdiskonreseller <persen>\` — Mengatur persen diskon Reseller
+15. \`/resetdiskonreseller\` — Mereset diskon Reseller ke 0%
+16. \`/setminupreseller <nominal>\` — Mengatur minimal topup auto-reseller
+17. \`/settargetreseller <trx> <nominal>\` — Mengatur target bulanan reseller
+18. \`/unlimitedtrial <user_id>\` — Memberi akses trial tanpa batas
+19. \`/removeunlimitedtrial <user_id>\` — Mencabut akses trial unlimited
+20. \`/listunlimitedtrial\` — Melihat daftar user trial unlimited
+
+🖥️ *MANAJEMEN SERVER VPN*
+21. \`/addserver\` — Menambahkan server VPN baru (interaktif)
+22. \`/editharga <domain> <harian> [mingguan] [bulanan]\` — Edit harga server
+23. \`/editnama <domain> <nama_baru>\` — Edit nama server
+24. \`/editdomain <domain_lama> <domain_baru>\` — Edit domain server
+25. \`/editauth <domain> <auth_baru>\` — Edit kunci auth API server
+26. \`/editlimitquota <domain> <gb>\` — Edit batas kuota akun server
+27. \`/editlimitip <domain> <limit>\` — Edit batas IP login server
+28. \`/editlimitcreate <domain> <batas>\` — Edit batas maksimal pembuatan akun
+29. \`/edittotalcreate <domain> <total>\` — Edit penghitung total akun dibuat
+
+💳 *PEMBAYARAN & DEPOSIT (QRIS / DANA / GOPAY)*
+30. \`/pending\` — Melihat daftar deposit QRIS yang masih pending
+31. \`/verif <kode_unik>\` / \`/verifikasi <kode_unik>\` — Verifikasi manual deposit
+32. \`/tesdana\` — Tes simulasi notifikasi webhook DANA
+33. \`/setgopay\` — Mengatur & login integrasi akun GoPay Merchant
+34. \`/tesgopay\` — Mengecek koneksi & mutasi GoPay Merchant
+
+⚙️ *SISTEM & BROADCAST*
+35. \`/broadcast <pesan>\` — Mengirim pesan siaran ke seluruh user
+36. \`/vps\` / \`/sys\` — Monitoring CPU, RAM, Disk & service VPS
+37. \`/hapuslog\` — Menghapus file log bot
+
+💡 _Tips: Manajemen Cek User, Kick/Block, Auto-Kick Inaktif, Bonus Deposit & Tombol UI juga tersedia langsung di tombol_ \`/admin\`.`;
+    return ctx.reply(helpMessage, { parse_mode: 'Markdown' });
   });
 
   bot.command('broadcast', async (ctx) => {
@@ -401,6 +421,7 @@ function registerAdminMenu(bot) {
     });
   });
 
+  registerAdminAccounts(bot);
   bot.action('admin_menu_back', async (ctx) => {
     delete userState[ctx.from.id];
     await ctx.answerCbQuery();
@@ -413,6 +434,27 @@ function registerAdminMenu(bot) {
     const state = userState[userId];
     if (!teks || teks.startsWith('/') || !state) return next();
 
+    if (state.step === 'adm_input_autokick_days') {
+      if (!adminIds.includes(userId)) return next();
+      const parts = teks.trim().split(/\s+/);
+      const daysVal = parseInt(parts[0], 10);
+      const minTrxVal = parts.length > 1 ? parseInt(parts[1], 10) : 1;
+      if (isNaN(daysVal) || daysVal < 0 || (daysVal > 0 && (isNaN(minTrxVal) || minTrxVal < 1))) {
+        return ctx.reply(
+          '❌ Format tidak valid. Kirim `<hari> <min_transaksi>` (contoh: `30 1`), atau `0` untuk mematikan.',
+          { parse_mode: 'Markdown' }
+        );
+      }
+      const saved = await setAutoKickConfig(daysVal, minTrxVal);
+      delete userState[userId];
+      await ctx.reply(
+        saved.days > 0
+          ? `✅ *Auto-Kick diatur: Minimal ${saved.minTrx} transaksi dalam ${saved.days} hari.*\n_(Member yang transaksinya < ${saved.minTrx} dalam ${saved.days} hari otomatis dikunci akses botnya; saldo & akun VPN tetap aktif.)_`
+          : '✅ *Auto-Kick Member Tidak Aktif dimatikan (OFF).*',
+        { parse_mode: 'Markdown' }
+      );
+      return renderAdminUserList(ctx, 1, 'all');
+    }
     if (state.step === 'input_trial_min_saldo') {
       if (!adminIds.includes(userId)) return next();
       const val = parseInt(teks.replace(/[^\d]/g, ''), 10);

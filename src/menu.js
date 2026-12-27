@@ -222,65 +222,54 @@ async function sendMainMenu(ctx, bot) {
     if (isAdmin) statusText = `👑 <b>ꜱᴛᴀᴛᴜꜱ:</b> <code>Admin</code>`;
     else if (userRole === 'reseller') statusText = `🏆 <b>ꜱᴛᴀᴛᴜꜱ:</b> <code>Reseller</code>`;
 
-    const messageText = `
-📦━━━━━━━━━━━━━━━━━━━━━📦
-      <b>✨ Z-STORE VPN ✨</b>
-📦━━━━━━━━━━━━━━━━━━━━━📦
+    const todayStr = new Date().toISOString().split('T')[0];
+    const trialInfoText = await new Promise((resolve) => {
+      db.get('SELECT * FROM unlimited_trial_users WHERE user_id = ?', [userId], (eUnlim, rUnlim) => {
+        if (isAdmin || rUnlim) {
+          return resolve('✨ ᴛʀɪᴀʟ ᴜɴʟɪᴍɪᴛᴇᴅ');
+        }
+        db.get('SELECT trial_limit_member, trial_limit_reseller FROM ui_config WHERE id = 1', (eCfg, rCfg) => {
+          const limMember = rCfg?.trial_limit_member != null ? Number(rCfg.trial_limit_member) : 3;
+          const limReseller = rCfg?.trial_limit_reseller != null ? Number(rCfg.trial_limit_reseller) : 10;
+          const maxTrial = userRole === 'reseller' ? limReseller : limMember;
+          db.get('SELECT count FROM TrialLog WHERE user_id = ? AND date = ?', [userId, todayStr], (eLog, rLog) => {
+            const used = Number(rLog?.count || 0);
+            const sisa = Math.max(0, maxTrial - used);
+            resolve(`✨ ᴛʀɪᴀʟ ${sisa}/${maxTrial}x ꜱᴇʜᴀʀɪ`);
+          });
+        });
+      });
+    });
 
-<blockquote>ꜱᴇʟᴀᴍᴀᴛ ᴅᴀᴛᴀɴɢ ᴅɪ <b>${NAMA_STORE}</b> 💎
-ɴɪᴋᴍᴀᴛɪ ᴘᴇɴɢᴀʟᴀᴍᴀɴ ᴍᴇᴍʙᴇʟɪ ᴀᴋᴜɴ ᴠᴘɴ ᴛᴇʀᴄᴇᴘᴀᴛ, ᴀᴍᴀɴ, ᴅᴀɴ ᴀᴜᴛᴏᴍᴀᴛɪꜱ 🚀</blockquote>
-
-🧭 <b>ɪɴꜰᴏʀᴍᴀꜱɪ ᴀᴋᴜɴ</b>
-┏━━━━━━━━━━━━━━━━━━━━━┓
-┃ 💰 <b>ꜱᴀʟᴅᴏ:</b> <code>Rp.${saldo.toLocaleString('id-ID')}</code>
-┃ ${statusText}
-┃ 🌐 <b>ᴜꜱᴇʀɴᴀᴍᴇ:</b> ${userName}
-┃ 🆔 <b>ɪᴅ ᴘᴇɴɢɢᴜɴᴀ:</b> <code>${userId}</code>
-┃ ⏱️ <b>ʙᴏᴛ ᴀᴋᴛɪꜰ:</b> <code>${uptimeFormatted}</code>
-┗━━━━━━━━━━━━━━━━━━━━━┛
-
-🎯 <b>ꜰɪᴛᴜʀ & ᴋᴇᴜɴɢɢᴜʟᴀɴ</b>
-┏━━━━━━━━━━━━━━━━━━━━━┓
-┃ ✨ ᴛʀɪᴀʟ 2x ꜱᴇʜᴀʀɪ
-┃ 🔐 ꜱᴜᴘᴘᴏʀᴛ ᴡɪʟᴅᴄᴀʀᴅ & ᴇɴʜᴀɴᴄᴇᴅ
-┃ ☁️ ꜱᴜᴘᴘᴏʀᴛ ᴄʟᴏᴜᴅꜰʀᴏɴᴛ
-┃ ⚡ ꜱɪꜱᴛᴇᴍ ᴄᴇᴘᴀᴛ & ꜱᴛᴀʙɪʟ
-┗━━━━━━━━━━━━━━━━━━━━━┛
-
-📊 <b>ꜱᴛᴀᴛɪꜱᴛɪᴋ ᴀɴᴅᴀ</b>
-┏━━━━━━━━━━━━━━━━━━━━━┓
-┃ 📆 ʜᴀʀɪ ɪɴɪ: ${userToday} ᴀᴋᴜɴ
-┃ 📅 ᴍɪɴɢɢᴜ ɪɴɪ: ${userWeek} ᴀᴋᴜɴ
-┃ 🗓️ ʙᴜʟᴀɴ ɪɴɪ: ${userMonth} ᴀᴋᴜɴ
-┗━━━━━━━━━━━━━━━━━━━━━┛
-
-🌍 <b>ꜱᴛᴀᴛɪꜱᴛɪᴋ ɢʟᴏʙᴀʟ</b>
-┏━━━━━━━━━━━━━━━━━━━━━┓
-┃ 📆 ʜᴀʀɪ ɪɴɪ: ${globalToday} ᴀᴋᴜɴ
-┃ 📅 ᴍɪɴɢɢᴜ ɪɴɪ: ${globalWeek} ᴀᴋᴜɴ
-┃ 🗓️ ʙᴜʟᴀɴ ɪɴɪ: ${globalMonth} ᴀᴋᴜɴ
-┗━━━━━━━━━━━━━━━━━━━━━┛
-
-🕒 <b>ᴡᴀᴋᴛᴜ & ꜱᴇʀᴠᴇʀ</b>
-┏━━━━━━━━━━━━━━━━━━━━━┓
-┃ 🧭 ᴡᴀᴋᴛᴜ: <code>${timeNow} WIB</code>
-┃ 📅 ᴛᴀɴɢɢᴀʟ: <code>${currentDay}, ${currentDate}</code>
-┃ 🖥️ ꜱᴇʀᴠᴇʀ: <code>${jumlahServer}</code> | 👥 ᴜꜱᴇʀ: <code>${jumlahPengguna}</code>
-┗━━━━━━━━━━━━━━━━━━━━━┛
-
-☎️ <b>ʜᴜʙᴜɴɢɪ ᴀᴅᴍɪɴ</b>
-<a href="https://t.me/${adminUsername}">╰📨 @${adminUsername}</a>
-
-📦━━━━━━━━━━━━━━━━━━━━━📦
-     <code>🌐 ᴅɪᴋᴇʟᴏʟᴀ ᴏʟᴇʜ ${NAMA_STORE} ɴᴇᴛᴡᴏʀᴋ</code>
-📦━━━━━━━━━━━━━━━━━━━━━📦
-`;
-
+    const statusClean = isAdmin ? '👑 Admin' : userRole === 'reseller' ? '🏆 Reseller VIP' : '👤 Member';
+    const safeStore = String(NAMA_STORE || 'VPN STORE').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const messageText =
+      `💠 <b>${safeStore} — DASHBOARD LAYANAN</b>\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `<blockquote>Selamat datang di layanan VPN otomatis <b>${safeStore}</b>. Aktivasi instan 24/7, multi-protokol, dan manajemen akun mandiri.</blockquote>\n\n` +
+      `👤 <b>PROFIL AKUN</b>\n` +
+      `• <b>Pengguna:</b> ${userName} (<code>${userId}</code>)\n` +
+      `• <b>Status:</b> <code>${statusClean}</code>\n` +
+      `• <b>Saldo Aktif:</b> <code>Rp${saldo.toLocaleString('id-ID')}</code>\n` +
+      `• <b>Kuota Trial:</b> ${trialInfoText}\n\n` +
+      `📊 <b>RINGKASAN TRANSAKSI</b>\n` +
+      `• <b>Akun Anda:</b> Hari ini <b>${userToday}</b> | Minggu <b>${userWeek}</b> | Bulan <b>${userMonth}</b>\n` +
+      `• <b>Total Global:</b> Hari ini <b>${globalToday}</b> | Minggu <b>${globalWeek}</b> | Bulan <b>${globalMonth}</b>\n\n` +
+      `🌐 <b>STATUS SISTEM & SERVER</b>\n` +
+      `• <b>Infrastruktur:</b> <code>${jumlahServer} Server Aktif</code> • <code>${jumlahPengguna} Member</code>\n` +
+      `• <b>Waktu Server:</b> <code>${timeNow} WIB</code> (${currentDay}, ${currentDate})\n` +
+      `• <b>Uptime Sistem:</b> <code>${uptimeFormatted}</code>\n` +
+      `• <b>Layanan Bantuan:</b> <a href="https://t.me/${adminUsername}">@${adminUsername}</a>\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━`;
     const keyboard = [];
     if (bolehLihatTrial) keyboard.push([{ text: '💠 Trial Akun', callback_data: 'service_trial' }]);
     keyboard.push([
       { text: '✏️ Buat Akun', callback_data: 'service_create' },
       { text: '♻️ Renew Akun', callback_data: 'service_renew' },
+    ]);
+    keyboard.push([
+      { text: '📋 Akun Saya & Config', callback_data: 'menu_my_accounts' },
+      { text: '🔄 Ganti Protokol', callback_data: 'service_switch_proto' },
     ]);
     if (tombolSewaScriptAktif) keyboard.push([{ text: '🛒 Sewa Script', callback_data: 'service_sewascript' }]);
     keyboard.push([{ text: '💰 TopUp Saldo', callback_data: 'menu_topup' }]);
@@ -324,18 +313,8 @@ function registerMenu(bot) {
     return sendJoinGate(ctx);
   });
 
-  bot.command(['start', 'menu'], async (ctx) => {
-    logger.info('📥 Perintah /start atau /menu diterima');
+  async function ensureUserRegistered(ctx) {
     const userId = ctx.from.id;
-    const chatId = ctx.chat.id;
-
-    try { await ctx.telegram.deleteMessage(chatId, ctx.message.message_id); } catch (e) {}
-
-    const joined = await checkMembership(ctx);
-    if (!joined) {
-      return sendJoinGate(ctx);
-    }
-
     await new Promise((resolve) => {
       db.get('SELECT * FROM users WHERE user_id = ?', [userId], (err, row) => {
         if (err) {
@@ -343,7 +322,7 @@ function registerMenu(bot) {
           return resolve();
         }
         if (!row) {
-          db.run('INSERT INTO users (user_id, role) VALUES (?, ?)', [userId, 'member'], (errIns) => {
+          db.run("INSERT INTO users (user_id, role, joined_at, last_active) VALUES (?, ?, strftime('%s','now'), strftime('%s','now'))", [userId, 'member'], (errIns) => {
             if (errIns) logger.error('❌ Gagal menyimpan user_id:', errIns.message);
             else logger.info(`✅ User ID ${userId} berhasil disimpan`);
             resolve();
@@ -353,8 +332,140 @@ function registerMenu(bot) {
         }
       });
     });
+  }
 
+  bot.command('start', async (ctx) => {
+    logger.info('📥 Perintah /start diterima');
+    const userId = ctx.from.id;
+    const chatId = ctx.chat.id;
+    try { await ctx.telegram.deleteMessage(chatId, ctx.message.message_id); } catch (e) {}
+    const joined = await checkMembership(ctx);
+    if (!joined) {
+      return sendJoinGate(ctx);
+    }
+    await ensureUserRegistered(ctx);
+
+    const stats = await new Promise((resolve) => {
+      db.get(
+        `SELECT
+          COUNT(*) AS totalUsers,
+          SUM(CASE WHEN LOWER(COALESCE(role, 'member')) = 'reseller' THEN 1 ELSE 0 END) AS totalResellers
+         FROM users`,
+        (err, uRow) => {
+          const totalUsers = Number(uRow?.totalUsers || 0);
+          const totalResellers = Number(uRow?.totalResellers || 0);
+          db.all(
+            'SELECT id, nama_server, total_create_akun, batas_create_akun, harga, harga_mingguan, harga_bulanan FROM Server ORDER BY id ASC',
+            (errSrv, servers) => {
+              const list = Array.isArray(servers) ? servers : [];
+              resolve({ totalUsers, totalResellers, servers: list });
+            }
+          );
+        }
+      );
+    });
+
+    const esc = (v = '') =>
+      String(v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const totalServers = stats.servers.length;
+    const serverLines =
+      totalServers === 0
+        ? '• <i>Belum ada server terdaftar</i>'
+        : stats.servers
+            .map((srv, idx) => {
+              const nama = esc(srv.nama_server || `Server #${idx + 1}`);
+              const used = Number(srv.total_create_akun || 0);
+              const limit = Number(srv.batas_create_akun || 0);
+              const capText = limit > 0 ? `${used}/${limit}` : `${used}`;
+              const fullTag = limit > 0 && used >= limit ? ' <b>[FULL]</b>' : '';
+              return `• <b>${nama}</b> — <code>${capText}</code>${fullTag} • <code>ON</code>`;
+            })
+            .join('\n');
+
+    let minPrice = null;
+    for (const srv of stats.servers) {
+      for (const pVal of [srv.harga, srv.harga_mingguan, srv.harga_bulanan]) {
+        const n = Number(pVal);
+        if (Number.isFinite(n) && n > 0 && (minPrice === null || n < minPrice)) {
+          minPrice = n;
+        }
+      }
+    }
+    const startPriceText =
+      minPrice !== null ? `Rp${minPrice.toLocaleString('id-ID')}` : 'Belum diatur';
+
+    const startText =
+      `💠 <b>SELAMAT DATANG DI ${esc(NAMA_STORE)}</b>\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `<blockquote>Penyedia layanan tunneling & VPN premium otomatis 24 jam dengan dukungan SSH, VMess, VLESS, Trojan, dan NoobzVPN.</blockquote>\n\n` +
+      `📊 <b>STATISTIK PLATFORM</b>\n` +
+      `• <b>Total Pengguna:</b> <code>${stats.totalUsers.toLocaleString('id-ID')} Member</code> (<code>${stats.totalResellers.toLocaleString('id-ID')} Reseller</code>)\n` +
+      `• <b>Node Tersedia:</b> <code>${totalServers} Server Aktif</code>\n` +
+      `• <b>Tarif Mulai:</b> <code>${startPriceText}</code>\n\n` +
+      `🌐 <b>DAFTAR SERVER TERSEDIA</b>\n${serverLines}\n\n` +
+      `⚡ <i>Semua server dipantau otomatis dan siap digunakan kapan saja. Silakan pilih menu di bawah ini:</i>`;
+
+    const currentRole = await new Promise((resolve) => {
+      db.get('SELECT role FROM users WHERE user_id = ?', [userId], (err, row) => {
+        resolve(row && row.role ? String(row.role).toLowerCase() : 'member');
+      });
+    });
+    const startKeyboard = [
+      [
+        { text: '📋 Menu', callback_data: 'send_main_menu' },
+        { text: '💰 Topup', callback_data: 'menu_topup' },
+      ],
+    ];
+    if (currentRole !== 'reseller') {
+      startKeyboard.push([
+        { text: '🏆 Gabung Reseller', callback_data: 'gabung_reseller' },
+      ]);
+    }
+    const sent = await ctx.reply(startText, {
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: startKeyboard,
+      },
+    });
+    if (sent?.message_id) {
+      lastMenus[userId] = sent.message_id;
+    }
+  });
+
+  bot.command('menu', async (ctx) => {
+    logger.info('📥 Perintah /menu diterima');
+    const chatId = ctx.chat.id;
+    try { await ctx.telegram.deleteMessage(chatId, ctx.message.message_id); } catch (e) {}
+    const joined = await checkMembership(ctx);
+    if (!joined) {
+      return sendJoinGate(ctx);
+    }
+    await ensureUserRegistered(ctx);
     await sendMainMenu(ctx, bot);
+  });
+
+  bot.action('gabung_reseller', async (ctx) => {
+    try {
+      await ctx.answerCbQuery();
+      const resellerInfo =
+        `🏆 <b>SYARAT &amp; KETENTUAN GABUNG RESELLER</b>\n\n` +
+        `1️⃣ <b>Topup Awal Minimal Rp 50.000</b> (dapat disesuaikan oleh admin).\n` +
+        `2️⃣ <b>Bebas Topup (Auto Reseller):</b> Mencapai target <b>10x transaksi</b> dengan durasi/akun <b>1 bulan</b> (10 VPN aktif 1 bulan) dalam 1 bulan otomatis menjadi <b>Reseller</b>.\n` +
+        `3️⃣ <b>Pertahankan Status Reseller:</b> Opsi 1 &amp; 2 wajib mempertahankan minimal <b>5x transaksi durasi bulanan</b> tiap bulan—jika kurang dari itu, otomatis turun ke <b>Member</b> biasa.\n\n` +
+        `Silakan pilih nominal Topup di bawah ini:`;
+
+      await ctx.reply(resellerInfo, { parse_mode: 'HTML' });
+
+      ctx.update.callback_query.data = 'menu_topup';
+      return bot.handleUpdate(ctx.update);
+    } catch (err) {
+      logger.error('❌ Gagal memproses tombol gabung_reseller:', err.message);
+      return ctx.reply('⚠️ Terjadi kesalahan saat membuka info reseller. Silakan coba menu Topup.');
+    }
   });
 
   bot.action('send_main_menu', async (ctx) => {

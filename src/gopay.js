@@ -6,8 +6,7 @@ const { db } = require('./config');
 
 const VARS_PATH = path.join(__dirname, '..', '.vars.json');
 const CUPU_ENV_PATH = path.join(__dirname, '..', '.env');
-const GATEWAY_ENV_PATH = '/root/gopay/.env';
-
+const GATEWAY_ENV_PATH = '/root/gopay-api/.env';
 const DEFAULT_GOPAY_QRIS = '00020101021126610014COM.GO-JEK.WWW01189360091436578035570210G6578035570303UMI51440014ID.CO.QRIS.WWW0215ID10243445558740303UMI5204581253033605802ID5916WARUNG BANG EPAN6009BANGKALAN61056911262070703A016304340D';
 
 let sharedPaymentHandler = null;
@@ -36,20 +35,20 @@ function parseDotEnvFile(filePath) {
 }
 
 function getGatewayConfig() {
-  const cupuEnv = parseDotEnvFile(CUPU_ENV_PATH);
+  const vars = loadVars();
   const gwEnv = parseDotEnvFile(GATEWAY_ENV_PATH);
-  const baseUrl = (
+  const baseUrl = String(
     process.env.GOPAY_GATEWAY_URL ||
-    cupuEnv.GOPAY_GATEWAY_URL ||
-    'http://127.0.0.1:3000'
-  ).replace(/\/+$/, '');
+    vars.GOPAY_GATEWAY_URL ||
+    "http://127.0.0.1:3100"
+  ).replace(/\/+$/, "");
   const apiKey =
     process.env.GOPAY_GATEWAY_API_KEY ||
-    cupuEnv.GOPAY_GATEWAY_API_KEY ||
     process.env.GOPAY_API_KEY ||
-    cupuEnv.GOPAY_API_KEY ||
+    vars.GOPAY_GATEWAY_API_KEY ||
+    vars.API_KEY ||
     gwEnv.API_KEY ||
-    '';
+    "";
   return { baseUrl, apiKey };
 }
 
@@ -98,11 +97,11 @@ function buildDynamicQris(staticQris, amount) {
 
 function getGopayStaticQris() {
   const vars = loadVars();
-  if (!vars.QRIS_GOPAY) {
+  if (!vars.DATA_QRIS) {
     saveVars({ QRIS_GOPAY: DEFAULT_GOPAY_QRIS });
     return DEFAULT_GOPAY_QRIS;
   }
-  return vars.QRIS_GOPAY;
+  return vars.DATA_QRIS;
 }
 
 function parseGopayNotification(text) {
@@ -133,53 +132,47 @@ function stopPollingDeposit(depositId) {
   }
 }
 
-async function createGatewayQrisInvoice({ amount, reference, useUniqueCode = false }) {
+async function createGatewayQrisInvoice({ amount, reference }) {
   const { baseUrl, apiKey } = getGatewayConfig();
   if (!apiKey) {
     throw new Error('GOPAY_GATEWAY_API_KEY / API_KEY gateway belum ditemukan.');
   }
-  const headers = { 'x-api-key': apiKey, 'Content-Type': 'application/json' };
+  const headers = {
+    'X-Api-Key': apiKey,
+    'Content-Type': 'application/json',
+  };
   const payload = {
     amount: Math.round(Number(amount)),
     reference,
-    use_unique_code: Boolean(useUniqueCode),
   };
-  const resp = await axios.post(`${baseUrl}/api/v1/qris`, payload, { headers, timeout: 15000 });
+  const resp = await axios.post(`${baseUrl}/api/v1/payments`, payload, {
+    headers,
+    timeout: 15000,
+  });
   const body = resp?.data || {};
   const d = body.data && typeof body.data === 'object' ? body.data : body;
+  const paymentId = d.id || d.payment_id || '';
+  const qrString = d.qris_string || d.qris_code || d.qr_string || '';
+  const finalAmount = Number(d.payable_amount ?? d.amount ?? amount) || Math.round(Number(amount));
+  const uniqueCode = Number(d.unique_code ?? Math.max(0, finalAmount - Math.round(Number(amount))));
 
-  const qrisId = d.qris_id || d.id || d.qrisId || '';
-  const qrString =
-    d.qris_code ||
-    d.qrisCode ||
-    d.qr_string ||
-    d.qrString ||
-    d.qris_string ||
-    d.data ||
-    '';
-  const qrImageUrl = d.qr_image_url || d.qrImageUrl || d.image_url || '';
-  const finalAmount = Number(d.final_amount ?? d.finalAmount ?? d.amount ?? amount) || Math.round(Number(amount));
-
-  if (!qrisId) {
-    throw new Error('Respons gateway tidak menyertakan qris_id.');
+  if (!paymentId) {
+    throw new Error('Respons gateway tidak menyertakan id pembayaran.');
   }
-  if (!qrString && !qrImageUrl) {
-    throw new Error('Respons gateway tidak menyertakan string/gambar QRIS.');
-  }
-  return { qrisId, qrString, qrImageUrl, finalAmount, raw: d };
+  return { paymentId, qrString, finalAmount, uniqueCode, raw: d };
 }
 
-async function checkGatewayQrisStatus(qrisId) {
+async function checkGatewayPaymentStatus(paymentId) {
   const { baseUrl, apiKey } = getGatewayConfig();
-  const headers = apiKey ? { 'x-api-key': apiKey } : {};
-  const resp = await axios.get(`${baseUrl}/api/v1/qris/${encodeURIComponent(qrisId)}/status`, {
+  const headers = apiKey ? { 'X-Api-Key': apiKey } : {};
+  const resp = await axios.get(`${baseUrl}/api/v1/payments/${encodeURIComponent(paymentId)}`, {
     headers,
     timeout: 10000,
   });
   const body = resp?.data || {};
   const d = body.data && typeof body.data === 'object' ? body.data : body;
   const status = String(d.status ?? body.status ?? '').toUpperCase();
-  const paid = Boolean(d.paid ?? body.paid ?? (status === 'PAID' || status === 'SETTLEMENT' || status === 'SUCCESS'));
+  const paid = status === 'PAID' || status === 'SETTLEMENT' || status === 'SUCCESS';
   return { paid, status, raw: d };
 }
 
@@ -195,7 +188,6 @@ async function settlePaidDeposit(bot, depositId, gatewayStatusInfo, logger = con
     stopPollingDeposit(depositId);
     return;
   }
-
   settledDeposits.add(depositId);
   dep.method = 'QRIS GoPay Merchant (Otomatis)';
   stopPollingDeposit(depositId);
@@ -203,11 +195,14 @@ async function settlePaidDeposit(bot, depositId, gatewayStatusInfo, logger = con
   const handler = sharedPaymentHandler || global.__handleDanaPayment;
   if (typeof handler === 'function') {
     try {
-      const txRef = gatewayStatusInfo?.raw?.trx_id || gatewayStatusInfo?.raw?.trxId || dep.qrisId || depositId;
+      const txRef =
+        gatewayStatusInfo?.raw?.provider_transaction_id ||
+        dep.paymentId ||
+        depositId;
       await handler(
         bot,
         Number(dep.amount),
-        `GoPay Merchant PAID (${dep.qrisId || depositId})`,
+        `GoPay Merchant PAID (${dep.paymentId || depositId})`,
         String(txRef)
       );
       dep.status = 'paid';
@@ -246,16 +241,15 @@ function startGatewayStatusPolling(bot, depositId, logger = console) {
         if (dep.userId) {
           bot.telegram.sendMessage(
             dep.userId,
-            `⌛ Tagihan QRIS GoPay Merchant (<code>${dep.qrisId || depositId}</code>) telah kedaluwarsa.`,
+            `⌛ Tagihan QRIS GoPay Merchant (<code>${dep.paymentId || depositId}</code>) telah kedaluwarsa.`,
             { parse_mode: 'HTML' }
           ).catch(() => {});
         }
         return;
       }
-
-      const qrisId = dep.qrisId;
-      if (!qrisId) return;
-      const st = await checkGatewayQrisStatus(qrisId);
+      const paymentId = dep.paymentId;
+      if (!paymentId) return;
+      const st = await checkGatewayPaymentStatus(paymentId);
       if (st.paid) {
         await settlePaidDeposit(bot, depositId, st, logger);
       } else if (st.status === 'EXPIRED' || st.status === 'CANCELLED' || st.status === 'FAILED') {
@@ -294,15 +288,15 @@ function registerGopayRoutes(app, botOrGetter, deps) {
       if (expected && secret !== expected) {
         return res.status(401).json({ success: false, message: 'Unauthorized' });
       }
-      const qrisId = req.body?.qris_id || req.body?.id || req.body?.data?.qris_id || req.body?.data?.id || '';
+      const paymentId = req.body?.payment_id || req.body?.id || req.body?.data?.id || '';
       const status = String(req.body?.status || req.body?.data?.status || '').toUpperCase();
-      if (qrisId && (req.body?.paid === true || status === 'PAID' || status === 'PAYMENT.SUCCESS')) {
+      if (paymentId && (req.body?.paid === true || status === 'PAID' || status === 'SETTLEMENT' || status === 'PAYMENT.SUCCESS')) {
         const matched = Object.values(global.pendingDeposits || {}).find(
-          (d) => d.status === 'pending' && (d.qrisId === qrisId || d.id === qrisId)
+          (d) => d.status === 'pending' && (d.paymentId === paymentId || d.id === paymentId)
         );
         if (matched) {
           await settlePaidDeposit(getBot(), matched.id, { paid: true, status: 'PAID', raw: req.body }, logger);
-          return res.json({ success: true, provider: 'gopay_gateway', qrisId, settled: true });
+          return res.json({ success: true, provider: 'gopay_gateway', paymentId, settled: true });
         }
       }
       const rawText = req.body?.text || req.query?.text || req.body?.message || req.body?.notification || '';
@@ -324,41 +318,24 @@ function registerGopayRoutes(app, botOrGetter, deps) {
 }
 
 async function sendGopayInvoice(ctx, baseAmount, insertPendingDeposit, logger = console) {
-  const used = new Set(
-    Object.values(global.pendingDeposits || {})
-      .filter((d) => d.status === 'pending')
-      .map((d) => Number(d.amount))
-  );
-  let code = Math.floor(Math.random() * 90) + 10;
-  while (used.has(baseAmount + code)) {
-    code = Math.floor(Math.random() * 90) + 10;
-  }
-  const requestedAmount = baseAmount + code;
   const userId = ctx.from.id;
   const username = ctx.from.username || ctx.from.first_name || 'user';
   const depositId = `topup-${userId}-${Date.now()}`;
+  const amountNum = Math.round(Number(baseAmount));
 
   try {
     const gwInvoice = await createGatewayQrisInvoice({
-      amount: requestedAmount,
+      amount: amountNum,
       reference: depositId,
-      useUniqueCode: false,
     });
-    const finalAmount = gwInvoice.finalAmount || requestedAmount;
-    const actualCode = Math.max(0, finalAmount - baseAmount);
-
-    let qrSource = null;
-    if (gwInvoice.qrString) {
-      qrSource = { source: await QRCode.toBuffer(gwInvoice.qrString, { width: 420, margin: 2 }) };
-    } else if (gwInvoice.qrImageUrl) {
-      qrSource = gwInvoice.qrImageUrl;
-    } else {
-      qrSource = { source: await QRCode.toBuffer(buildDynamicQris(getGopayStaticQris(), finalAmount), { width: 420, margin: 2 }) };
-    }
+    const finalAmount = gwInvoice.finalAmount || amountNum;
+    const actualCode = gwInvoice.uniqueCode || Math.max(0, finalAmount - amountNum);
+    const qrPayload = gwInvoice.qrString || buildDynamicQris(getGopayStaticQris(), finalAmount);
+    const qrSource = { source: await QRCode.toBuffer(qrPayload, { width: 420, margin: 2 }) };
 
     const caption =
       `🟢 <b>QRIS GOPAY MERCHANT (OTOMATIS)</b>\n\n` +
-      `💵 Nominal Top Up : <b>Rp${baseAmount.toLocaleString('id-ID')}</b>\n` +
+      `💵 Nominal Top Up : <b>Rp${amountNum.toLocaleString('id-ID')}</b>\n` +
       `🔢 Kode Unik      : <b>${actualCode}</b>\n` +
       `💰 <b>Total Bayar    : Rp${finalAmount.toLocaleString('id-ID')}</b>\n` +
       `⏳ <i>Status pembayaran dicek otomatis setiap 5 detik. Saldo masuk otomatis setelah <b>PAID</b> (berlaku 10 menit).</i>`;
@@ -374,11 +351,11 @@ async function sendGopayInvoice(ctx, baseAmount, insertPendingDeposit, logger = 
     global.pendingDeposits = global.pendingDeposits || {};
     global.pendingDeposits[depositId] = {
       id: depositId,
-      qrisId: gwInvoice.qrisId,
+      paymentId: gwInvoice.paymentId,
       userId,
       username,
       amount: finalAmount,
-      originalAmount: baseAmount,
+      originalAmount: amountNum,
       timestamp: Date.now(),
       status: 'pending',
       method: 'QRIS GoPay Merchant (Otomatis)',
@@ -389,7 +366,7 @@ async function sendGopayInvoice(ctx, baseAmount, insertPendingDeposit, logger = 
     db.run('ALTER TABLE pending_deposits ADD COLUMN qris_id TEXT', () => {
       db.run(
         'INSERT OR REPLACE INTO pending_deposits (unique_code, user_id, username, amount, original_amount, timestamp, status, qr_message_id, qris_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [depositId, userId, username, finalAmount, baseAmount, Date.now(), 'pending', sentMsg.message_id, gwInvoice.qrisId || null],
+        [depositId, userId, username, finalAmount, amountNum, Date.now(), 'pending', sentMsg.message_id, gwInvoice.paymentId || null],
         () => {}
       );
     });

@@ -1,3 +1,4 @@
+const { getResellerCycleConfig, handleTopupUpgrade, updateResellerCycleConfig } = require('./resellerCycle');
 const { db, logger, adminIds, userState } = require('./config');
 const { getUsernameById } = require('./utils');
 
@@ -225,9 +226,10 @@ function registerAdminUser(bot) {
       if (err) return ctx.reply('⚠️ Kesalahan saat memeriksa `user_id`.', { parse_mode: 'Markdown' });
       if (!row) return ctx.reply('⚠️ `user_id` tidak terdaftar.', { parse_mode: 'Markdown' });
 
-      db.run('UPDATE users SET saldo = saldo + ? WHERE user_id = ?', [amount, targetUserId], function (errUpd) {
+      db.run('UPDATE users SET saldo = saldo + ? WHERE user_id = ?', [amount, targetUserId], async function (errUpd) {
         if (errUpd || this.changes === 0) return ctx.reply('⚠️ Gagal menambahkan saldo.', { parse_mode: 'Markdown' });
-        ctx.reply(`✅ Saldo sebesar \`${amount}\` berhasil ditambahkan untuk \`user_id\` \`${targetUserId}\`.`, { parse_mode: 'Markdown' });
+        const upgraded = await handleTopupUpgrade(bot, db, targetUserId, amount, adminIds);
+        ctx.reply(`✅ Saldo sebesar \`${amount}\` berhasil ditambahkan untuk \`user_id\` \`${targetUserId}\`.` + (upgraded ? '\n🎉 User otomatis diupgrade menjadi *Reseller*!' : ''), { parse_mode: 'Markdown' });
       });
     });
   });
@@ -420,7 +422,7 @@ function registerAdminUser(bot) {
     const targetUserId = parseInt(args[1], 10);
     if (adminIds.includes(targetUserId)) return ctx.reply('⚠️ Tidak dapat mengubah role admin lain.', { parse_mode: 'Markdown' });
 
-    db.run("UPDATE users SET role = 'reseller' WHERE user_id = ?", [targetUserId], function (err) {
+    db.run("UPDATE users SET role = 'reseller', reseller_since = COALESCE(NULLIF(reseller_since, 0), strftime('%s', 'now') * 1000) WHERE user_id = ?", [targetUserId], function (err) {
       if (err || this.changes === 0) return ctx.reply('⚠️ Pengguna tidak ditemukan atau sudah menjadi reseller.', { parse_mode: 'Markdown' });
       ctx.reply(`✅ Pengguna \`${targetUserId}\` berhasil diatur sebagai *Reseller*.`, { parse_mode: 'Markdown' });
       bot.telegram.sendMessage(targetUserId, '🎉 Selamat! Akun Anda telah diupgrade menjadi *Reseller*! Nikmati harga khusus dan fitur reseller.', { parse_mode: 'Markdown' }).catch(() => {});
@@ -528,7 +530,48 @@ function registerAdminUser(bot) {
         `💰 Saldo Sekarang: *Rp${saldoAkhir.toLocaleString('id-ID')}*`,
         { parse_mode: 'Markdown' }
       );
+        await handleTopupUpgrade(bot, db, targetUserId, amount, adminIds);
     });
+  });
+
+  bot.command('setminupreseller', async (ctx) => {
+    if (!adminIds.includes(ctx.from.id)) return ctx.reply('❌ Khusus admin.');
+    const parts = ctx.message.text.trim().split(/\s+/);
+    const val = Number(parts[1]);
+    if (parts.length < 2 || Number.isNaN(val) || val < 0) {
+      return ctx.reply('⚠️ Format: /setminupreseller <nominal_rupiah> (0 = nonaktif)');
+    }
+    const cfg = await updateResellerCycleConfig(db, { min_topup_reseller: Math.floor(val) });
+    return ctx.reply(`✅ Minimal top-up auto-upgrade reseller diatur ke *Rp${cfg.min_topup_reseller.toLocaleString('id-ID')}*.`, { parse_mode: 'Markdown' });
+  });
+
+  bot.command('settargetreseller', async (ctx) => {
+    if (!adminIds.includes(ctx.from.id)) return ctx.reply('❌ Khusus admin.');
+    const parts = ctx.message.text.trim().split(/\s+/);
+    const trx = Number(parts[1]);
+    const spend = parts[2] !== undefined ? Number(parts[2]) : undefined;
+    if (parts.length < 2 || Number.isNaN(trx) || trx < 0 || (spend !== undefined && (Number.isNaN(spend) || spend < 0))) {
+      return ctx.reply('⚠️ Format: /settargetreseller <min_transaksi_30hari> [min_nominal_30hari]');
+    }
+    const patch = { monthly_target_trx: Math.floor(trx) };
+    if (spend !== undefined) patch.monthly_target_spend = Math.floor(spend);
+    const cfg = await updateResellerCycleConfig(db, patch);
+    return ctx.reply(
+      `✅ Target 30 hari reseller: *${cfg.monthly_target_trx} transaksi* & belanja minimal *Rp${cfg.monthly_target_spend.toLocaleString('id-ID')}*.`,
+      { parse_mode: 'Markdown' }
+    );
+  });
+
+  bot.command('inforeseller', async (ctx) => {
+    if (!adminIds.includes(ctx.from.id)) return ctx.reply('❌ Khusus admin.');
+    const cfg = await getResellerCycleConfig(db);
+    return ctx.reply(
+      `🏆 *KONFIGURASI RESELLER*\n` +
+      `• Diskon: *${cfg.discount_percent}%*\n` +
+      `• Min Top-Up Upgrade/Re-Upgrade: *Rp${cfg.min_topup_reseller.toLocaleString('id-ID')}*\n` +
+      `• Target 30 Hari: *${cfg.monthly_target_trx} transaksi* | Belanja *Rp${cfg.monthly_target_spend.toLocaleString('id-ID')}*`,
+      { parse_mode: 'Markdown' }
+    );
   });
 }
 

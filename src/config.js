@@ -37,7 +37,7 @@ const adminIds = rawAdmin.map(id => Number(String(id).trim())).filter(Boolean);
 const primaryAdminId = adminIds[0];
 const NAMA_STORE = vars.NAMA_STORE || 'Z-STORE';
 const DATA_QRIS = vars.DATA_QRIS;
-const DATA_QRIS_DANA = vars.DATA_QRIS_DANA || vars.DATA_QRIS;
+const DATA_QRIS_DANA = vars.DATA_QRIS_DANA || '';
 const DANA_WEBHOOK_SECRET = vars.DANA_WEBHOOK_SECRET || 'dana877secret';
 const DANA_MUTASI_URL = vars.DANA_MUTASI_URL || '';
 const MERCHANT_ID = vars.MERCHANT_ID;

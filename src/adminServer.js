@@ -1,6 +1,4 @@
 const { db, logger, adminIds, userState } = require('./config');
-const { keyboard_nomor } = require('./utils');
-
 function updateServerField(serverId, value, query) {
   return new Promise((resolve, reject) => {
     db.run(query, [value, serverId], function (err) {
@@ -11,90 +9,11 @@ function updateServerField(serverId, value, query) {
 }
 
 async function handleEditField(ctx, userStateData, data, field, fieldName, query) {
-  let currentValue = userStateData[field] || '';
-
-  if (data === 'delete') {
-    currentValue = currentValue.slice(0, -1);
-  } else if (data === 'confirm') {
-    if (currentValue.length === 0) {
-      return await ctx.answerCbQuery(`⚠️ *${fieldName} tidak boleh kosong!*`, { show_alert: true });
-    }
-    try {
-      await updateServerField(userStateData.serverId, currentValue, query);
-      ctx.reply(
-        `✅ *${fieldName} server berhasil diupdate.*\n\n📄 *Detail Server:*\n- ${fieldName.charAt(0).toUpperCase() + fieldName.slice(1)}: *${currentValue}*`,
-        { parse_mode: 'Markdown' }
-      );
-    } catch (err) {
-      ctx.reply(`❌ *Terjadi kesalahan saat mengupdate ${fieldName} server.*`, { parse_mode: 'Markdown' });
-    }
-    delete userState[ctx.from.id];
-    delete userState[ctx.chat.id];
-    return;
-  } else {
-    if (!/^[a-zA-Z0-9.-]+$/.test(data)) {
-      return await ctx.answerCbQuery(`⚠️ *${fieldName} tidak valid!*`, { show_alert: true });
-    }
-    if (currentValue.length < 253) {
-      currentValue += data;
-    } else {
-      return await ctx.answerCbQuery(`⚠️ *${fieldName} maksimal adalah 253 karakter!*`, { show_alert: true });
-    }
-  }
-
-  userStateData[field] = currentValue;
-  const newMessage = `📊 *Silahkan masukkan ${fieldName} server baru:*\n\n${fieldName.charAt(0).toUpperCase() + fieldName.slice(1)} saat ini: *${currentValue}*`;
-  if (newMessage !== ctx.callbackQuery.message.text) {
-    await ctx.editMessageText(newMessage, {
-      reply_markup: { inline_keyboard: keyboard_nomor() },
-      parse_mode: 'Markdown',
-    });
-  }
+  await ctx.reply(`✏️ Silahkan kirim ${fieldName} baru langsung lewat pesan teks.`, { parse_mode: 'Markdown' });
 }
-
 async function handleEditHarga(ctx, userStateData, data) {
-  let currentAmount = userStateData.amount || '';
-
-  if (data === 'delete') {
-    currentAmount = currentAmount.slice(0, -1);
-  } else if (data === 'confirm') {
-    if (currentAmount.length === 0) {
-      return await ctx.answerCbQuery('⚠️ *Jumlah tidak boleh kosong!*', { show_alert: true });
-    }
-    const hargaBaru = parseFloat(currentAmount);
-    if (isNaN(hargaBaru) || hargaBaru <= 0) {
-      return ctx.reply('❌ *Harga tidak valid. Masukkan angka yang valid.*', { parse_mode: 'Markdown' });
-    }
-    try {
-      await updateServerField(userStateData.serverId, hargaBaru, 'UPDATE Server SET harga = ? WHERE id = ?');
-      ctx.reply(`✅ *Harga server berhasil diupdate.*\n\n📄 *Detail Server:*\n- Harga Baru: *Rp ${hargaBaru}*`, { parse_mode: 'Markdown' });
-    } catch (err) {
-      ctx.reply('❌ *Terjadi kesalahan saat mengupdate harga server.*', { parse_mode: 'Markdown' });
-    }
-    delete userState[ctx.from.id];
-    delete userState[ctx.chat.id];
-    return;
-  } else {
-    if (!/^\d+$/.test(data)) {
-      return await ctx.answerCbQuery('⚠️ *Hanya angka yang diperbolehkan!*', { show_alert: true });
-    }
-    if (currentAmount.length < 12) {
-      currentAmount += data;
-    } else {
-      return await ctx.answerCbQuery('⚠️ *Jumlah maksimal adalah 12 digit!*', { show_alert: true });
-    }
-  }
-
-  userStateData.amount = currentAmount;
-  const newMessage = `💰 *Silahkan masukkan harga server baru:*\n\nJumlah saat ini: *Rp ${currentAmount}*`;
-  if (newMessage !== ctx.callbackQuery.message.text) {
-    await ctx.editMessageText(newMessage, {
-      reply_markup: { inline_keyboard: keyboard_nomor() },
-      parse_mode: 'Markdown',
-    });
-  }
+  await ctx.reply('💰 Silahkan kirim nominal harga baru langsung lewat pesan teks.', { parse_mode: 'Markdown' });
 }
-
 const handleEditBatasCreateAkun = (ctx, st, d) => handleEditField(ctx, st, d, 'batasCreateAkun', 'batas create akun', 'UPDATE Server SET batas_create_akun = ? WHERE id = ?');
 const handleEditTotalCreateAkun = (ctx, st, d) => handleEditField(ctx, st, d, 'totalCreateAkun', 'total create akun', 'UPDATE Server SET total_create_akun = ? WHERE id = ?');
 const handleEditiplimit = (ctx, st, d) => handleEditField(ctx, st, d, 'iplimit', 'limit IP', 'UPDATE Server SET iplimit = ? WHERE id = ?');
@@ -131,27 +50,138 @@ function registerAdminServer(bot) {
     if (!adminIds.includes(ctx.message.from.id)) {
       return ctx.reply('⚠️ Anda tidak memiliki izin untuk menggunakan perintah ini.', { parse_mode: 'Markdown' });
     }
-    const args = ctx.message.text.split(' ');
-    if (args.length !== 8) {
-      return ctx.reply('⚠️ Format salah. Gunakan: `/addserver <domain> <auth> <harga> <nama_server> <quota> <iplimit> <batas_create_account>`', { parse_mode: 'Markdown' });
+    const args = ctx.message.text.trim().split(/\s+/);
+    if (args.length < 8 || args.length > 10) {
+      return ctx.reply(
+        '⚠️ Format salah. Gunakan:\n' +
+        '• `/addserver <domain> <auth> <harga_hari> <nama_server> <quota> <iplimit> <batas_create_account>`\n' +
+        '• `/addserver <domain> <auth> <harga_hari> <nama_server> <quota> <iplimit> <batas_create_account> <harga_minggu> <harga_bulan>`',
+        { parse_mode: 'Markdown' }
+      );
     }
-    const [domain, auth, harga, nama_server, quota, iplimit, batas_create_akun] = args.slice(1);
-    if (![harga, quota, iplimit, batas_create_akun].every(v => /^\d+$/.test(v))) {
-      return ctx.reply('⚠️ `harga`, `quota`, `iplimit`, dan `batas_create_akun` harus berupa angka.', { parse_mode: 'Markdown' });
+    const [domain, auth, hargaHariStr, nama_server, quotaStr, iplimitStr, batasStr, mingguStr, bulanStr] = args.slice(1);
+    if (![hargaHariStr, quotaStr, iplimitStr, batasStr].every(v => /^\d+$/.test(v))) {
+      return ctx.reply('⚠️ `harga_hari`, `quota`, `iplimit`, dan `batas_create_account` harus berupa angka.', { parse_mode: 'Markdown' });
     }
-
+    if (mingguStr !== undefined && !/^\d+$/.test(mingguStr)) {
+      return ctx.reply('⚠️ `harga_minggu` harus berupa angka.', { parse_mode: 'Markdown' });
+    }
+    if (bulanStr !== undefined && !/^\d+$/.test(bulanStr)) {
+      return ctx.reply('⚠️ `harga_bulan` harus berupa angka.', { parse_mode: 'Markdown' });
+    }
+    const hargaHari = parseInt(hargaHariStr, 10);
+    if (hargaHari <= 0) {
+      return ctx.reply('⚠️ `harga_hari` harus lebih dari 0.', { parse_mode: 'Markdown' });
+    }
+    const hMingguNum = mingguStr !== undefined ? parseInt(mingguStr, 10) : 0;
+    const hBulanNum = bulanStr !== undefined ? parseInt(bulanStr, 10) : 0;
+    const dbMingguan = hMingguNum === 0 ? null : hMingguNum;
+    const dbBulanan = hBulanNum === 0 ? null : hBulanNum;
     db.run(
-      'INSERT INTO Server (domain, auth, harga, nama_server, quota, iplimit, batas_create_akun, total_create_akun) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
-      [domain, auth, parseInt(harga, 10), nama_server, parseInt(quota, 10), parseInt(iplimit, 10), parseInt(batas_create_akun, 10)],
+      'INSERT INTO Server (domain, auth, harga, harga_mingguan, harga_bulanan, nama_server, quota, iplimit, batas_create_akun, total_create_akun) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
+      [domain, auth, hargaHari, dbMingguan, dbBulanan, nama_server, parseInt(quotaStr, 10), parseInt(iplimitStr, 10), parseInt(batasStr, 10)],
       (err) => {
         if (err) return ctx.reply('⚠️ Kesalahan saat menambahkan server.', { parse_mode: 'Markdown' });
-        ctx.reply(`✅ Server \`${nama_server}\` berhasil ditambahkan.`, { parse_mode: 'Markdown' });
+        const infoMinggu = dbMingguan === null ? `Rp ${(hargaHari * 7).toLocaleString('id-ID')} _(auto 7x hari)_` : `Rp ${dbMingguan.toLocaleString('id-ID')}`;
+        const infoBulan = dbBulanan === null ? `Rp ${(hargaHari * 30).toLocaleString('id-ID')} _(auto 30x hari)_` : `Rp ${dbBulanan.toLocaleString('id-ID')}`;
+        ctx.reply(
+          `✅ Server \`${nama_server}\` berhasil ditambahkan.\n` +
+          `• Harian: *Rp ${hargaHari.toLocaleString('id-ID')}*\n` +
+          `• Mingguan: ${infoMinggu}\n` +
+          `• Bulanan: ${infoBulan}`,
+          { parse_mode: 'Markdown' }
+        );
       }
     );
   });
 
+
+
+  bot.command('editharga', async (ctx) => {
+    if (!adminIds.includes(ctx.message.from.id)) {
+      return ctx.reply('⚠️ Anda tidak memiliki izin untuk menggunakan perintah ini.', { parse_mode: 'Markdown' });
+    }
+    const args = ctx.message.text.trim().split(/\s+/).slice(1);
+
+    let domainFilter = null;
+    let hargaStr, mingguStr, bulanStr;
+
+    if (args.length === 3) {
+      [hargaStr, mingguStr, bulanStr] = args;
+    } else if (args.length === 4) {
+      [domainFilter, hargaStr, mingguStr, bulanStr] = args;
+    } else {
+      return ctx.reply(
+        '⚠️ *Format salah!*\n' +
+        'Gunakan:\n' +
+        '• `/editharga <hari> <minggu> <bulan>`\n' +
+        '• `/editharga <domain> <hari> <minggu> <bulan>`\n\n' +
+        'Contoh: `/editharga 500 2800 10000`',
+        { parse_mode: 'Markdown' }
+      );
+    }
+
+    if (![hargaStr, mingguStr, bulanStr].every((v) => /^\d+$/.test(v))) {
+      return ctx.reply('⚠️ *Harga hari, minggu, dan bulan harus berupa angka bulat!*', { parse_mode: 'Markdown' });
+    }
+
+    const hargaHarian = parseInt(hargaStr, 10);
+    const hargaMingguan = parseInt(mingguStr, 10);
+    const hargaBulanan = parseInt(bulanStr, 10);
+
+    if (hargaHarian <= 0) {
+      return ctx.reply('⚠️ *Harga harian harus lebih dari 0!*', { parse_mode: 'Markdown' });
+    }
+
+    const dbMingguan = hargaMingguan === 0 ? null : hargaMingguan;
+    const dbBulanan = hargaBulanan === 0 ? null : hargaBulanan;
+
+    const applyUpdate = (targetServer) => {
+      db.run(
+        'UPDATE Server SET harga = ?, harga_mingguan = ?, harga_bulanan = ? WHERE id = ?',
+        [hargaHarian, dbMingguan, dbBulanan, targetServer.id],
+        function (err) {
+          if (err) {
+            return ctx.reply('❌ *Gagal mengupdate harga server.*', { parse_mode: 'Markdown' });
+          }
+          const infoMinggu = dbMingguan === null ? `Rp ${(hargaHarian * 7).toLocaleString('id-ID')} _(auto 7x hari)_` : `Rp ${hargaMingguan.toLocaleString('id-ID')}`;
+          const infoBulan = dbBulanan === null ? `Rp ${(hargaHarian * 30).toLocaleString('id-ID')} _(auto 30x hari)_` : `Rp ${hargaBulanan.toLocaleString('id-ID')}`;
+          ctx.reply(
+            `✅ *Harga Server Berhasil Diupdate!*\n` +
+            `Server: *${targetServer.nama_server}* (\`${targetServer.domain}\`)\n\n` +
+            `• Harian (1 Hari): *Rp ${hargaHarian.toLocaleString('id-ID')}*\n` +
+            `• Mingguan (7 Hari): *${infoMinggu}*\n` +
+            `• Bulanan (30 Hari): *${infoBulan}*`,
+            { parse_mode: 'Markdown' }
+          );
+        }
+      );
+    };
+
+    if (domainFilter) {
+      db.get('SELECT id, nama_server, domain FROM Server WHERE domain = ?', [domainFilter], (err, srv) => {
+        if (err || !srv) return ctx.reply('⚠️ *Server dengan domain tersebut tidak ditemukan.*', { parse_mode: 'Markdown' });
+        applyUpdate(srv);
+      });
+    } else {
+      db.all('SELECT id, nama_server, domain FROM Server', [], (err, rows) => {
+        if (err || !rows || rows.length === 0) {
+          return ctx.reply('⚠️ *Tidak ada server yang terdaftar.*', { parse_mode: 'Markdown' });
+        }
+        if (rows.length === 1) {
+          return applyUpdate(rows[0]);
+        }
+        const list = rows.map((r) => `• \`${r.domain}\` (${r.nama_server})`).join('\n');
+        return ctx.reply(
+          `⚠️ *Ada lebih dari 1 server!* Sertakan domain:\n` +
+          `\`/editharga <domain> ${hargaHarian} ${hargaMingguan} ${hargaBulanan}\`\n\n${list}`,
+          { parse_mode: 'Markdown' }
+        );
+      });
+    }
+  });
+
   const singleFieldCommands = [
-    { cmd: 'editharga', col: 'harga', label: 'Harga', numeric: true },
     { cmd: 'editnama', col: 'nama_server', label: 'Nama', numeric: false },
     { cmd: 'editauth', col: 'auth', label: 'Auth', numeric: false },
     { cmd: 'editlimitquota', col: 'quota', label: 'Quota', numeric: true },
@@ -262,15 +292,26 @@ function registerAdminServer(bot) {
       }
       let serverList = '📜 *Daftar Server* 📜\n\n';
       servers.forEach((server) => {
-        let hargaPerHari = server.harga;
+        let hargaHarian = Number(server.harga) || 0;
+        let hargaMingguan = Number(server.harga_mingguan) > 0 ? Number(server.harga_mingguan) : (hargaHarian * 7);
+        let hargaBulanan = Number(server.harga_bulanan) > 0 ? Number(server.harga_bulanan) : (hargaHarian * 30);
         if (userRole === 'reseller' && resellerDiscount > 0) {
-          hargaPerHari = Math.floor(server.harga * (100 - resellerDiscount) / 100);
+          hargaHarian = Math.floor(hargaHarian * (100 - resellerDiscount) / 100);
+          hargaMingguan = Math.floor(hargaMingguan * (100 - resellerDiscount) / 100);
+          hargaBulanan = Math.floor(hargaBulanan * (100 - resellerDiscount) / 100);
         }
-        serverList += `━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `🌏 *${server.nama_server}*\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `🏷️ Harga per hari: Rp${hargaPerHari}\n` +
-          `📅 Harga per 30 hari: Rp${hargaPerHari * 30}\n` +
+        serverList += `━━━━━━━━━━━━━━━━━━━━━━
+` +
+          `🌏 *${server.nama_server}*
+` +
+          `━━━━━━━━━━━━━━━━━━━━━━
+` +
+          `🏷️ Harga Harian: Rp${hargaHarian}
+` +
+          `📆 Harga Mingguan: Rp${hargaMingguan}
+` +
+          `📅 Harga Bulanan: Rp${hargaBulanan}
+` +
           `🌤 Quota: ${server.quota}GB\n` +
           `🚀 Limit IP: ${server.iplimit} IP\n` +
           `👥 Total Create Akun: ${server.total_create_akun}/${server.batas_create_akun}\n\n`;
@@ -338,25 +379,30 @@ function registerAdminServer(bot) {
   bot.action('editserver_domain', (ctx) => promptSelectServerForEdit(ctx, '🌐 *Silahkan pilih server untuk mengedit domain:*', 'edit_domain'));
   bot.action('nama_server_edit', (ctx) => promptSelectServerForEdit(ctx, '🏷️ *Silahkan pilih server untuk mengedit nama:*', 'edit_nama'));
 
-  bot.action(/edit_harga_(\d+)/, async (ctx) => {
-    userState[ctx.from.id] = { step: 'edit_harga', serverId: ctx.match[1] };
-    await ctx.reply('💰 *Silahkan masukkan harga server baru:*', { reply_markup: { inline_keyboard: keyboard_nomor() }, parse_mode: 'Markdown' });
+    bot.action(/edit_harga_(\d+)/, async (ctx) => {
+    await ctx.answerCbQuery();
+    const serverId = ctx.match[1];
+    userState[ctx.from.id] = { step: 'edit_harga', serverId };
+    await ctx.reply(
+      '💰 Silahkan masukkan harga server baru: <hari> <minggu> <bulan>\n\n500 2800 9000',
+      { parse_mode: 'Markdown' }
+    );
   });
   bot.action(/edit_batas_create_akun_(\d+)/, async (ctx) => {
     userState[ctx.from.id] = { step: 'edit_batas_create_akun', serverId: ctx.match[1] };
-    await ctx.reply('📊 *Silahkan masukkan batas create akun server baru:*', { reply_markup: { inline_keyboard: keyboard_nomor() }, parse_mode: 'Markdown' });
+    await ctx.reply('📊 *Silahkan masukkan batas create akun server baru:*', { parse_mode: 'Markdown' });
   });
   bot.action(/edit_total_create_akun_(\d+)/, async (ctx) => {
     userState[ctx.from.id] = { step: 'edit_total_create_akun', serverId: ctx.match[1] };
-    await ctx.reply('📊 *Silahkan masukkan total create akun server baru:*', { reply_markup: { inline_keyboard: keyboard_nomor() }, parse_mode: 'Markdown' });
+    await ctx.reply('📊 *Silahkan masukkan total create akun server baru:*', { parse_mode: 'Markdown' });
   });
   bot.action(/edit_limit_ip_(\d+)/, async (ctx) => {
     userState[ctx.from.id] = { step: 'edit_limit_ip', serverId: ctx.match[1] };
-    await ctx.reply('📊 *Silahkan masukkan limit IP server baru:*', { reply_markup: { inline_keyboard: keyboard_nomor() }, parse_mode: 'Markdown' });
+    await ctx.reply('📊 *Silahkan masukkan limit IP server baru:*', { parse_mode: 'Markdown' });
   });
   bot.action(/edit_quota_(\d+)/, async (ctx) => {
     userState[ctx.from.id] = { step: 'edit_quota', serverId: ctx.match[1] };
-    await ctx.reply('📊 *Silahkan masukkan quota server baru:*', { reply_markup: { inline_keyboard: keyboard_nomor() }, parse_mode: 'Markdown' });
+    await ctx.reply('📊 *Silahkan masukkan quota server baru:*', { parse_mode: 'Markdown' });
   });
   bot.action(/edit_auth_(\d+)/, async (ctx) => {
     userState[ctx.from.id] = { step: 'edit_auth', serverId: ctx.match[1] };
@@ -419,21 +465,42 @@ function registerAdminServer(bot) {
       if (isNaN(batas)) return ctx.reply('⚠️ *Batas create akun tidak valid.*', { parse_mode: 'Markdown' });
       state.step = 'addserver_harga';
       state.batas_create_akun = batas;
-      return ctx.reply('💰 *Silahkan masukkan harga server:*', { parse_mode: 'Markdown' });
+      return ctx.reply('💰 *Silahkan masukkan harga server (<hari> <minggu> <bulan>):*\n\nContoh: `200 1500 5000`', { parse_mode: 'Markdown' });
     }
     if (state.step === 'addserver_harga') {
-      const harga = parseFloat(teks);
-      if (isNaN(harga) || harga <= 0) return ctx.reply('⚠️ *Harga tidak valid.*', { parse_mode: 'Markdown' });
+      const parts = teks.trim().split(/\s+/);
+      let hargaHari, dbMingguan, dbBulanan;
+
+      if (parts.length === 1 && /^\d+$/.test(parts[0])) {
+        hargaHari = parseInt(parts[0], 10);
+        dbMingguan = null;
+        dbBulanan = null;
+      } else if (parts.length === 3 && parts.every((v) => /^\d+$/.test(v))) {
+        hargaHari = parseInt(parts[0], 10);
+        const hMinggu = parseInt(parts[1], 10);
+        const hBulan = parseInt(parts[2], 10);
+        dbMingguan = hMinggu === 0 ? null : hMinggu;
+        dbBulanan = hBulan === 0 ? null : hBulan;
+      } else {
+        return ctx.reply('⚠️ *Format harga tidak valid.* Masukkan 1 angka atau 3 angka: `<hari> <minggu> <bulan>` (contoh: `200 1500 5000`).', { parse_mode: 'Markdown' });
+      }
+
+      if (isNaN(hargaHari) || hargaHari <= 0) {
+        return ctx.reply('⚠️ *Harga harian harus lebih dari 0.*', { parse_mode: 'Markdown' });
+      }
+
       const { domain, domain_cf = '', auth, nama_server, quota, iplimit, batas_create_akun } = state;
       db.run(
-        'INSERT INTO Server (domain, domain_cf, auth, nama_server, quota, iplimit, batas_create_akun, harga, total_create_akun) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)',
-        [domain, domain_cf, auth, nama_server, quota, iplimit, batas_create_akun, harga],
+        'INSERT INTO Server (domain, domain_cf, auth, nama_server, quota, iplimit, batas_create_akun, harga, harga_mingguan, harga_bulanan, total_create_akun) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
+        [domain, domain_cf, auth, nama_server, quota, iplimit, batas_create_akun, hargaHari, dbMingguan, dbBulanan],
         (err) => {
           if (err) {
             ctx.reply('❌ *Terjadi kesalahan saat menambahkan server baru.*', { parse_mode: 'Markdown' });
           } else {
+            const infoMinggu = dbMingguan === null ? `Rp ${(hargaHari * 7).toLocaleString('id-ID')} _(auto 7x hari)_` : `Rp ${dbMingguan.toLocaleString('id-ID')}`;
+            const infoBulan = dbBulanan === null ? `Rp ${(hargaHari * 30).toLocaleString('id-ID')} _(auto 30x hari)_` : `Rp ${dbBulanan.toLocaleString('id-ID')}`;
             ctx.reply(
-              `✅ *Server baru dengan domain ${domain} telah berhasil ditambahkan.*\n\n📄 *Detail Server:*\n- Domain: ${domain}\n- CloudFront: ${domain_cf || '-'}\n- Auth: ${auth}\n- Nama Server: ${nama_server}\n- Quota: ${quota}\n- Limit IP: ${iplimit}\n- Batas Create Akun: ${batas_create_akun}\n- Harga: Rp ${harga}`,
+              `✅ *Server baru dengan domain ${domain} telah berhasil ditambahkan.*\n\n📄 *Detail Server:*\n- Domain: ${domain}\n- CloudFront: ${domain_cf || '-'}\n- Auth: ${auth}\n- Nama Server: ${nama_server}\n- Quota: ${quota}\n- Limit IP: ${iplimit}\n- Batas Create Akun: ${batas_create_akun}\n- Harga Harian: *Rp ${hargaHari.toLocaleString('id-ID')}*\n- Harga Mingguan: ${infoMinggu}\n- Harga Bulanan: ${infoBulan}`,
               { parse_mode: 'Markdown' }
             );
           }
@@ -443,6 +510,46 @@ function registerAdminServer(bot) {
       return;
     }
 
+
+
+    if (state.step === 'edit_harga') {
+      const parts = teks.trim().split(/\s+/);
+      const serverId = state.serverId;
+      delete userState[userId];
+
+      if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
+        const hDay = parseInt(parts[0], 10);
+        const hWeek = parseInt(parts[1], 10);
+        const hMonth = parseInt(parts[2], 10);
+        if (hDay <= 0) {
+          return ctx.reply('⚠️ *Harga harian harus lebih dari 0.*', { parse_mode: 'Markdown' });
+        }
+        return db.run(
+          'UPDATE Server SET harga = ?, harga_mingguan = ?, harga_bulanan = ? WHERE id = ?',
+          [hDay, hWeek === 0 ? null : hWeek, hMonth === 0 ? null : hMonth, serverId],
+          (err) => {
+            if (err) return ctx.reply('❌ *Gagal mengupdate harga server.*', { parse_mode: 'Markdown' });
+            return ctx.reply(
+              `✅ *Harga server berhasil diupdate!*\n• Harian: *Rp ${hDay.toLocaleString('id-ID')}*\n• Mingguan: *Rp ${(hWeek > 0 ? hWeek : hDay * 7).toLocaleString('id-ID')}*\n• Bulanan: *Rp ${(hMonth > 0 ? hMonth : hDay * 30).toLocaleString('id-ID')}*`,
+              { parse_mode: 'Markdown' }
+            );
+          }
+        );
+      }
+
+      if (parts.length === 1 && /^\d+$/.test(parts[0])) {
+        const hDay = parseInt(parts[0], 10);
+        if (hDay <= 0) {
+          return ctx.reply('⚠️ *Harga harian harus lebih dari 0.*', { parse_mode: 'Markdown' });
+        }
+        return db.run('UPDATE Server SET harga = ? WHERE id = ?', [hDay, serverId], (err) => {
+          if (err) return ctx.reply('❌ *Gagal mengupdate harga server.*', { parse_mode: 'Markdown' });
+          return ctx.reply(`✅ *Harga harian server berhasil diupdate menjadi Rp ${hDay.toLocaleString('id-ID')}.*`, { parse_mode: 'Markdown' });
+        });
+      }
+
+      return ctx.reply('⚠️ *Format angka tidak valid.* Ketik `<hari> <minggu> <bulan>` atau angka harian saja.', { parse_mode: 'Markdown' });
+    }
     if (state.step === 'edit_domain') {
       state.newDomain = teks;
       state.step = 'edit_domain_cf_after_domain';

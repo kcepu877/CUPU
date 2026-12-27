@@ -1,3 +1,4 @@
+const { handleTopupUpgrade } = require('./resellerCycle');
 const fs = require("fs");
 const axios = require('axios');
 const QRCode = require('qrcode');
@@ -6,6 +7,7 @@ const {
   logger,
   vars,
   NAMA_STORE,
+  DATA_QRIS,
   DATA_QRIS_DANA,
   DANA_MUTASI_URL,
   GROUP_USERNAME,
@@ -17,7 +19,6 @@ const {
   generateRandomAmount,
   generateDynamicQRIS,
   extractNominalFromText,
-  keyboard_nomor,
   updateUserBalance,
   getBotGroupData,
 } = require('./utils');
@@ -96,6 +97,7 @@ function logTopup(user_id, username, amount, method) {
     [user_id, username || '', amount, method, new Date().toISOString()],
     (err) => {
       if (err) logger.error('❌ Gagal insert ke topup_log:', err.message);
+        if (typeof bot !== 'undefined' && typeof db !== 'undefined' && typeof user_id !== 'undefined' && typeof amount !== 'undefined') { handleTopupUpgrade(bot, db, user_id, amount, adminIds); }
       else logger.info(`✅ Log Topup: ${user_id} - ${username} - Rp${amount} - ${method}`);
     }
   );
@@ -191,7 +193,18 @@ ${bonusLine}💳 Saldo Sekarang  : Rp${currentBalance.toLocaleString("id-ID")}
   }
 }
 
-async function processDepositDana(ctx, amount) {
+function getLiveQrisDana() {
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.vars.json'), 'utf8'));
+    return String(raw.DATA_QRIS_DANA || '').trim();
+  } catch (e) {
+    return String(DATA_QRIS_DANA || '').trim();
+  }
+}
+
+async function processDepositDana(ctx, amount, qrisMode = 'normal') {
   const currentTime = Date.now();
   const userId = ctx.from.id;
 
@@ -210,7 +223,12 @@ async function processDepositDana(ctx, amount) {
   global.depositState[userId] = { generating: true };
 
   try {
-    const dynamicQris = generateDynamicQRIS(DATA_QRIS_DANA, finalAmount);
+    const rawQrisStr = qrisMode === 'dana' ? getLiveQrisDana() : DATA_QRIS;
+    if (!rawQrisStr) {
+      delete global.depositState[userId];
+      return ctx.reply('⚠️ Payload QRIS belum dikonfigurasi oleh Admin.');
+    }
+    const dynamicQris = generateDynamicQRIS(rawQrisStr, finalAmount);
     const qrBuffer = await QRCode.toBuffer(dynamicQris, { width: 420, margin: 2 });
 
     let adminUrl = primaryAdminId ? `tg://user?id=${primaryAdminId}` : 'https://t.me';
@@ -221,7 +239,7 @@ async function processDepositDana(ctx, amount) {
       }
     } catch (e) {}
     const caption = [
-      '\uD83C\uDFF7\uFE0F *QRIS BISNIS DANA (CEK MANUAL)*',
+      qrisMode === 'dana' ? '\uD83C\uDFF7\uFE0F *QRIS BISNIS DANA*' : '\uD83D\uDCB3 *QRIS NORMAL (CEK MANUAL ADMIN)*',
       '\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501',
       `\uD83D\uDCB5 Nominal Transfer: *Rp ${finalAmount.toLocaleString('id-ID')}*`,
       `\uD83D\uDC8E Saldo Diterima: *Rp ${parseInt(amount, 10).toLocaleString('id-ID')}*`,
@@ -257,14 +275,13 @@ async function processDepositDana(ctx, amount) {
 
     
     if (primaryAdminId) {
-      const curlCmd = `curl -s -X POST "http://108.136.232.33/webhook/dana?secret=dana877secret" -d "text=${finalAmount}"`;
       ctx.telegram.sendMessage(
         primaryAdminId,
         `🔔 <b>TAGIHAN TOPUP QRIS BARU</b>\n\n` +
         `👤 User: @${ctx.from.username || 'user'} (<code>${userId}</code>)\n` +
         `💵 Nominal Transfer: <b>Rp${finalAmount.toLocaleString('id-ID')}</b>\n` +
         `💎 Saldo Masuk: <b>Rp${parseInt(amount, 10).toLocaleString('id-ID')}</b>\n\n` +
-        `⚡ Perintah <code>curl</code> verifikasi:\n<code>${curlCmd}</code>`,
+        `⚡ Perintah <code>curl</code> verifikasi:\n<code></code>`,
         {
           parse_mode: 'HTML',
           reply_markup: {
@@ -468,8 +485,9 @@ async function handleDepositState(ctx, userId, data) {
       return await ctx.answerCbQuery('⚠️ Nominal minimal top-up adalah Rp100!', { show_alert: true });
     }
     try { await ctx.deleteMessage(); } catch (e) {}
+    const qrisMode = state.qrisMode || 'normal';
     delete global.depositState[userId];
-    return processDepositDana(ctx, currentAmount);
+    return processDepositDana(ctx, currentAmount, qrisMode);
   } else if (currentAmount.length < 10) {
     currentAmount += data;
   }
@@ -477,8 +495,7 @@ async function handleDepositState(ctx, userId, data) {
   global.depositState[userId].amount = currentAmount;
   try {
     await ctx.editMessageText(
-      `💳 Topup Saldo QRIS Bisnis DANA\n━━━━━━━━━━━━━━━━━━━━━━\nNominal: *Rp ${currentAmount}*\n\nMinimal topup Rp 100`,
-      { reply_markup: { inline_keyboard: keyboard_nomor() }, parse_mode: 'Markdown' }
+      `💳 Topup Saldo QRIS Bisnis DANA\n━━━━━━━━━━━━━━━━━━━━━━\nNominal: *Rp ${currentAmount}*\n\nMinimal topup Rp 100`, { parse_mode: 'Markdown' }
     );
   } catch (e) {}
 }
@@ -512,19 +529,20 @@ function registerTopup(bot) {
       msg += `💰 <b>Topup Saldo</b> — User <code>${d.userId}</code> (@${d.username})\n` +
              `Transfer: <b>Rp${d.amount.toLocaleString('id-ID')}</b> (Saldo Rp${d.originalAmount.toLocaleString('id-ID')})\n` +
              `Verif Bot: <code>/verif ${d.amount}</code>\n` +
-             `Verif Curl: <code>curl -s -X POST "http://108.136.232.33/webhook/dana?secret=dana877secret" -d "text=${d.amount}"</code>\n\n`;
+             `Verif Curl: <code>curl -s -X POST "http://127.0.0.1:5889/webhook/dana?secret=dana877secret" -d "text=${d.amount}"</code>\n\n`;
     }
     for (const o of orders) {
       msg += `🛒 <b>Order ${o.vpnType.toUpperCase()}</b> — User <code>${o.userId}</code> (@${o.username})\n` +
              `Transfer: <b>Rp${o.payAmount.toLocaleString('id-ID')}</b>\n` +
              `Verif Bot: <code>/verif ${o.payAmount}</code>\n` +
-             `Verif Curl: <code>curl -s -X POST "http://108.136.232.33/webhook/dana?secret=dana877secret" -d "text=${o.payAmount}"</code>\n\n`;
+             `Verif Curl: <code>curl -s -X POST "http://127.0.0.1:5889/webhook/dana?secret=dana877secret" -d "text=${o.payAmount}"</code>\n\n`;
     }
     return ctx.reply(msg, { parse_mode: 'HTML' });
   });
 
   bot.action(/^verif_dana_(\d+)$/, async (ctx) => {
-    if (!adminIds.includes(ctx.from.id)) {
+    const allowedAdmins = [Number(primaryAdminId), ...(Array.isArray(ADMIN) ? ADMIN.map(Number) : String(ADMIN || '').split(',').map(s => Number(s.trim())))].filter(Boolean);
+    if (!allowedAdmins.includes(Number(ctx.from.id))) {
       return ctx.answerCbQuery('❌ Khusus Admin', { show_alert: true });
     }
     const nominal = ctx.match[1];
@@ -537,6 +555,84 @@ function registerTopup(bot) {
       ).catch(() => {});
     }
     return ctx.reply(`⚠️ Tagihan Rp${Number(nominal).toLocaleString('id-ID')} sudah diproses atau kedaluwarsa.`);
+  });
+
+  bot.action('topup_saldo_dana', async (ctx) => {
+    const userId = ctx.from.id;
+    const chatId = ctx.chat.id;
+    try {
+      await ctx.answerCbQuery().catch(() => {});
+      if (!getLiveQrisDana()) {
+        return ctx.reply('⚠️ QRIS Bisnis DANA belum diaktifkan oleh Admin.');
+      }
+      if (lastMenus[userId]) {
+        try {
+          await bot.telegram.deleteMessage(chatId, lastMenus[userId]);
+          delete lastMenus[userId];
+        } catch (e) {}
+      }
+      global.depositState[userId] = { action: 'request_amount_dana', amount: '', qrisMode: 'dana' };
+      const sent = await ctx.reply(
+        `💸 Topup Saldo QRIS Bisnis DANA\n━━━━━━━━━━━━━━━━━━━━━━\nNominal: *Rp 0*\n\nMinimal topup Rp 100\nKetik nominal top-up Anda:`,
+        { parse_mode: 'Markdown' }
+      );
+      if (sent?.message_id) lastMenus[userId] = sent.message_id;
+    } catch (err) {
+      logger.error('❌ Error di topup_saldo_dana:', err);
+    }
+  });
+
+  bot.command('setqrisdana', async (ctx) => {
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const varsFile = pathMod.join(__dirname, '..', '.vars.json');
+    let curVars = {};
+    try { curVars = JSON.parse(fsMod.readFileSync(varsFile, 'utf8')); } catch (e) {}
+
+    const allowedIds = String(curVars.USER_ID || curVars.ADMIN || primaryAdminId || '')
+      .split(',')
+      .map(s => Number(s.trim()))
+      .filter(Boolean);
+    if (!allowedIds.includes(Number(ctx.from.id))) {
+      return ctx.reply('⚠️ Perintah ini khusus Admin.');
+    }
+
+    let payload = ctx.message.text.split(/\s+/).slice(1).join('').trim();
+    const replyPhoto = ctx.message.reply_to_message?.photo;
+    if (!payload && Array.isArray(replyPhoto) && replyPhoto.length > 0) {
+      try {
+        const Jimp = require('jimp');
+        const jsQR = require('jsqr');
+        const fileId = replyPhoto[replyPhoto.length - 1].file_id;
+        const fileLink = await ctx.telegram.getFileLink(fileId);
+        const img = await Jimp.read(fileLink.href || String(fileLink));
+        const qr = jsQR(new Uint8ClampedArray(img.bitmap.data), img.bitmap.width, img.bitmap.height);
+        if (!qr || !qr.data || !qr.data.startsWith('000201')) {
+          return ctx.reply('⚠️ Gambar tidak terdeteksi sebagai QRIS yang valid.');
+        }
+        payload = qr.data.trim();
+      } catch (err) {
+        return ctx.reply(`⚠️ Gagal membaca gambar QRIS: ${err.message}`);
+      }
+    }
+
+    if (!payload) {
+      return ctx.reply(
+        'Format: `/setqrisdana <STRING_QRIS_DANA>`\n' +
+        'Ketik `/setqrisdana off` untuk menghapus string QRIS DANA dari `.vars.json`.',
+        { parse_mode: 'Markdown' }
+      );
+    }
+
+    if (payload.toLowerCase() === 'off' || payload.toLowerCase() === 'hapus') {
+      delete curVars.DATA_QRIS_DANA;
+      fsMod.writeFileSync(varsFile, JSON.stringify(curVars, null, 2));
+      return ctx.reply('✅ `DATA_QRIS_DANA` dihapus dari `.vars.json`.', { parse_mode: 'Markdown' });
+    }
+
+    curVars.DATA_QRIS_DANA = payload;
+    fsMod.writeFileSync(varsFile, JSON.stringify(curVars, null, 2));
+    return ctx.reply('✅ `DATA_QRIS_DANA` berhasil disimpan ke `.vars.json` dan langsung aktif.', { parse_mode: 'Markdown' });
   });
 
   bot.command("tesdana", async (ctx) => {
@@ -564,24 +660,25 @@ function registerTopup(bot) {
       const storeName = vars?.NAMA_STORE || 'Z-STORE';
       const config = loadButtonConfig();
       const keyboard = [];
-      if (config.topup_saldo !== false) {
-        keyboard.push([{ text: '\uD83D\uDCB8 QRIS Bisnis DANA (Cek Manual)', callback_data: 'topup_saldo' }]);
-      }
       const gopayOn = await new Promise((res) => db.get('SELECT show_gopay_button FROM ui_config WHERE id = 1', (e, r) => res(!e && r && r.show_gopay_button != null ? Number(r.show_gopay_button) === 1 : true)));
-      if (gopayOn) keyboard.push([{ text: '\uD83D\uDFE2 QRIS GoPay Merchant (Cek Manual)', callback_data: 'menu_topup_gopay' }]);
+      if (gopayOn) keyboard.push([{ text: '🟢 QRIS GoPay Merchant (Cek Otomatis)', callback_data: 'menu_topup_gopay' }]);
+      if (config.topup_saldo !== false) {
+        keyboard.push([{ text: '💳 QRIS Normal (Cek Manual Admin)', callback_data: 'topup_saldo' }]);
+      }
+      if (getLiveQrisDana().length > 10) {
+        keyboard.push([{ text: '💸 QRIS Bisnis DANA', callback_data: 'topup_saldo_dana' }]);
+      }
       keyboard.push([{ text: '\uD83D\uDD19 Kembali ke Menu Utama', callback_data: 'send_main_menu' }]);
       const messageText =
-        `\uD83D\uDCE6\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\uD83D\uDCE6\n` +
-        `      <b>\u26A1 ${storeName} VPN \u26A1</b>\n` +
-        `\uD83D\uDCE6\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\uD83D\uDCE6\n` +
-        `\uD83D\uDCB3 <b>MENU TOP-UP SALDO (CEK MANUAL)</b>\n` +
-        `Pilih metode <b>QRIS (Cek Manual)</b> di bawah \u2935\uFE0F\n\n` +
-        `1\uFE0F\u20E3 Pilih <b>QRIS Bisnis DANA</b> atau <b>QRIS GoPay Merchant</b>.\n` +
-        `2\uFE0F\u20E3 Pilih / ketik nominal top-up.\n` +
-        `3\uFE0F\u20E3 Scan QRIS & transfer <b>sesuai nominal unik</b>.\n` +
-        `4\uFE0F\u20E3 Klik <b>\uD83D\uDCE9 Kirim Bukti TF ke Admin</b>.\n\n` +
-        `\u260E\uFE0F <b>Admin:</b> <a href="https://t.me/${adminUsername}">@${adminUsername}</a>\n` +
-        `\uD83D\uDCE6\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\uD83D\uDCE6`;
+        `💠 <b>${storeName} — TOP-UP SALDO</b>\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `<blockquote>Pilih metode pembayaran QRIS yang sesuai di bawah ini:</blockquote>\n\n` +
+        `🟢 <b>QRIS GoPay Merchant (Otomatis)</b>\n` +
+        `• Scan QRIS sesuai nominal tagihan, saldo masuk <b>otomatis 1–5 detik</b> tanpa konfirmasi manual.\n\n` +
+        `💳 <b>QRIS Normal (Cek Manual Admin)</b>\n` +
+        `• Scan QRIS sesuai nominal unik, lalu klik <b>📩 Kirim Bukti TF ke Admin</b> untuk verifikasi manual.\n\n` +
+        `☎️ <b>Bantuan Admin:</b> <a href="https://t.me/${adminUsername}">@${adminUsername}</a>\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━`;
       const sent = await ctx.reply(messageText, {
         parse_mode: 'HTML',
         reply_markup: { inline_keyboard: keyboard },
@@ -606,7 +703,7 @@ function registerTopup(bot) {
         } catch (e) {}
       }
 
-      global.depositState[userId] = { action: 'request_amount_dana', amount: '' };
+      global.depositState[userId] = { action: 'request_amount_dana', amount: '', qrisMode: 'dana' };
       const sent = await ctx.reply(
 `💳━━━━━━━━━━━━━━━━━━━━💳
       *Qʀɪꜱ ʙɪꜱɴɪꜱ ᴅᴀɴᴀ ᴛᴏᴘ-ᴜᴘ*
@@ -671,6 +768,7 @@ function registerTopup(bot) {
         return ctx.reply('❌ *Nominal tidak valid. Minimal Rp100.*', { parse_mode: 'Markdown' });
       }
 
+      const qrisMode = global.depositState?.[userId]?.qrisMode || 'normal';
       delete global.depositState[userId];
       try { await ctx.telegram.deleteMessage(ctx.chat.id, ctx.message.message_id); } catch (e) {}
 
@@ -681,7 +779,7 @@ function registerTopup(bot) {
         } catch (e) {}
       }
 
-      await processDepositDana(ctx, nominal);
+      await processDepositDana(ctx, nominal, qrisMode);
       return;
     }
 

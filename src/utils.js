@@ -20,74 +20,6 @@ function generateRandomAmount(baseAmount) {
   return baseAmount + random;
 }
 
-function crc16ccitt(str) {
-  let crc = 0xFFFF;
-  for (let i = 0; i < str.length; i++) {
-    crc ^= str.charCodeAt(i) << 8;
-    for (let j = 0; j < 8; j++) {
-      if ((crc & 0x8000) !== 0) {
-        crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
-      } else {
-        crc = (crc << 1) & 0xFFFF;
-      }
-    }
-  }
-  return crc.toString(16).toUpperCase().padStart(4, '0');
-}
-
-function generateDynamicQRIS(staticQris, amount) {
-  const cleanQris = String(staticQris || '').trim();
-  if (!cleanQris) {
-    throw new Error('String QRIS Bisnis DANA belum dikonfigurasi di .vars.json');
-  }
-
-  const tags = [];
-  let i = 0;
-  while (i < cleanQris.length) {
-    const tag = cleanQris.substring(i, i + 2);
-    const len = parseInt(cleanQris.substring(i + 2, i + 4), 10);
-    if (isNaN(len) || i + 4 + len > cleanQris.length) break;
-    const val = cleanQris.substring(i + 4, i + 4 + len);
-    if (tag !== '63') {
-      tags.push({ tag, val });
-    }
-    i += 4 + len;
-  }
-
-  let has01 = false;
-  let has54 = false;
-  const amountStr = String(Math.round(Number(amount)));
-
-  for (const item of tags) {
-    if (item.tag === '01') {
-      item.val = '12';
-      has01 = true;
-    } else if (item.tag === '54') {
-      item.val = amountStr;
-      has54 = true;
-    }
-  }
-
-  if (!has01) {
-    tags.unshift({ tag: '01', val: '12' });
-  }
-
-  if (!has54) {
-    const idx58 = tags.findIndex(t => t.tag === '58');
-    const tag54 = { tag: '54', val: amountStr };
-    if (idx58 !== -1) tags.splice(idx58, 0, tag54);
-    else tags.push(tag54);
-  }
-
-  let payload = '';
-  for (const item of tags) {
-    const lenStr = String(item.val.length).padStart(2, '0');
-    payload += `${item.tag}${lenStr}${item.val}`;
-  }
-  payload += '6304';
-  return payload + crc16ccitt(payload);
-}
-
 function extractNominalFromText(input) {
   if (input === null || input === undefined) return 0;
   if (typeof input === "number") return Math.round(input);
@@ -359,6 +291,65 @@ function applySafetyWrappers(bot) {
   process.on('unhandledRejection', (reason) => {
     logger.error('🚨 unhandledRejection: ' + (reason && (reason.stack || reason)));
   });
+}
+
+function crc16ccitt(str) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) {
+      if ((crc & 0x8000) !== 0) {
+        crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
+      } else {
+        crc = (crc << 1) & 0xFFFF;
+      }
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, "0");
+}
+
+function generateDynamicQRIS(staticQris, amount) {
+  const clean = String(staticQris || "").trim();
+  const base = clean.replace(/6304[0-9A-Fa-f]{4}$/, "");
+
+  const tags = [];
+  let idx = 0;
+  while (idx + 4 <= base.length) {
+    const id = base.slice(idx, idx + 2);
+    const len = parseInt(base.slice(idx + 2, idx + 4), 10);
+    if (isNaN(len) || len < 0 || idx + 4 + len > base.length) {
+      break;
+    }
+    const val = base.slice(idx + 4, idx + 4 + len);
+    tags.push({ id, val });
+    idx += 4 + len;
+  }
+
+  const amtStr = String(Math.round(Number(amount)));
+  const tag54 = "54" + String(amtStr.length).padStart(2, "0") + amtStr;
+
+  const parts = [];
+  let inserted54 = false;
+
+  for (const t of tags) {
+    if (t.id === "63" || t.id === "54") continue;
+
+    if (!inserted54 && Number(t.id) >= 58) {
+      parts.push(tag54);
+      inserted54 = true;
+    }
+
+    const val = t.id === "01" ? "12" : t.val;
+    const lenStr = String(val.length).padStart(2, "0");
+    parts.push(t.id + lenStr + val);
+  }
+
+  if (!inserted54) {
+    parts.push(tag54);
+  }
+
+  const rawPayload = parts.join("") + "6304";
+  return rawPayload + crc16ccitt(rawPayload);
 }
 
 module.exports = {

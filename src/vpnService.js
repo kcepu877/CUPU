@@ -25,10 +25,12 @@ const {
   trialvmess,
   trialvless,
   trialtrojan,
+  trialnoobz,
   createssh,
   createvmess,
   createvless,
   createtrojan,
+  createnoobz,
 } = require('../modules/create');
 
 const {
@@ -36,7 +38,16 @@ const {
   renewvmess,
   renewvless,
   renewtrojan,
+  renewnoobz,
 } = require('../modules/renew');
+const { switchProtocol } = require('../modules/switchProto');
+const {
+  saveUserVpnAccount,
+  extendUserVpnAccount,
+  updateSwitchedVpnAccount,
+  verifyAccountOwnership,
+  registerUserAccounts,
+} = require('../modules/userAccounts');
 
 async function handleServiceAction(ctx, action) {
   let keyboard;
@@ -44,12 +55,14 @@ async function handleServiceAction(ctx, action) {
     keyboard = [
       [{ text: '💠 Vmess', callback_data: 'trial_vmess' }, { text: '💠 Vless', callback_data: 'trial_vless' }],
       [{ text: '💠 Trojan', callback_data: 'trial_trojan' }, { text: '💠 SSH', callback_data: 'trial_ssh' }],
+      [{ text: '💠 NoobzVPN', callback_data: 'trial_noobz' }],
       [{ text: '🔙 Kembali', callback_data: 'send_main_menu' }],
     ];
   } else if (action === 'create') {
     keyboard = [
       [{ text: '✨ Vmess', callback_data: 'create_vmess' }, { text: '✨ Vless', callback_data: 'create_vless' }],
       [{ text: '✨ Trojan', callback_data: 'create_trojan' }, { text: '✨ SSH', callback_data: 'create_ssh' }],
+      [{ text: '✨ NoobzVPN', callback_data: 'create_noobz' }],
       [{ text: '🔙 Kembali', callback_data: 'send_main_menu' }],
     ];
   } else if (action === 'sewascript') {
@@ -61,6 +74,7 @@ async function handleServiceAction(ctx, action) {
     keyboard = [
       [{ text: '♻️ Vmess', callback_data: 'renew_vmess' }, { text: '♻️ Vless', callback_data: 'renew_vless' }],
       [{ text: '♻️ Trojan', callback_data: 'renew_trojan' }, { text: '♻️ SSH', callback_data: 'renew_ssh' }],
+      [{ text: '♻️ NoobzVPN', callback_data: 'renew_noobz' }],
       [{ text: '🔙 Kembali', callback_data: 'send_main_menu' }],
     ];
   }
@@ -133,18 +147,27 @@ async function startSelectServer(ctx, action, type, page = 0) {
       keyboard.push([{ text: '🔙 Kembali ke Menu Utama', callback_data: 'send_main_menu' }]);
 
       const serverList = currentServers.map(server => {
-        let hargaPerHariTampilan = server.harga;
+        let hargaHarian = Number(server.harga) || 0;
+        let hargaMingguan = Number(server.harga_mingguan) > 0 ? Number(server.harga_mingguan) : (hargaHarian * 7);
+        let hargaBulanan = Number(server.harga_bulanan) > 0 ? Number(server.harga_bulanan) : (hargaHarian * 30);
         if (userRole === 'reseller' && resellerDiscount > 0) {
-          hargaPerHariTampilan = Math.floor(server.harga * (100 - resellerDiscount) / 100);
+          hargaHarian = Math.floor(hargaHarian * (100 - resellerDiscount) / 100);
+          hargaMingguan = Math.floor(hargaMingguan * (100 - resellerDiscount) / 100);
+          hargaBulanan = Math.floor(hargaBulanan * (100 - resellerDiscount) / 100);
         }
-        const hargaPer30HariTampilan = hargaPerHariTampilan * 30;
         const isFull = server.total_create_akun >= server.batas_create_akun;
-
-        return `━━━━━━━━━━━━━━━━━━━━━━\n` +
-               `🌏 *${server.nama_server}*\n` +
-               `━━━━━━━━━━━━━━━━━━━━━━\n` +
-               `🏷️ Harga per hari: Rp${hargaPerHariTampilan}\n` +
-               `📅 Harga per 30 hari: Rp${hargaPer30HariTampilan}\n` +
+        return `━━━━━━━━━━━━━━━━━━━━━━
+` +
+               `🌏 *${server.nama_server}*
+` +
+               `━━━━━━━━━━━━━━━━━━━━━━
+` +
+               `🏷️ Harga Harian: Rp${hargaHarian}
+` +
+               `📆 Harga Mingguan: Rp${hargaMingguan}
+` +
+               `📅 Harga Bulanan: Rp${hargaBulanan}
+` +
                `🌤 Quota: ${server.quota}GB\n` +
                `🚀 Limit IP: ${server.iplimit} IP\n` +
                (isFull ? `⚠️ *Server Penuh*` : `👥 Total Create Akun: ${server.total_create_akun}/${server.batas_create_akun}`);
@@ -179,10 +202,24 @@ async function handleTrial(ctx, type, serverId) {
       case 'vless': msg = await trialvless(username, exp, quota, iplimit, serverId); break;
       case 'trojan': msg = await trialtrojan(username, exp, quota, iplimit, serverId); break;
       case 'ssh': msg = await trialssh(username, password, exp, iplimit, serverId); break;
+      case 'noobz': msg = await trialnoobz(username, password, exp, quota, iplimit, serverId); break;
       default: msg = '❌ *Tipe layanan tidak dikenali.*';
     }
 
     if (msg) {
+      if (typeof msg === 'string' && !msg.toLowerCase().includes('gagal') && !msg.toLowerCase().includes('error')) {
+        const mUser = msg.match(/\*Username\*\s*:\s*`([^`]+)`/i);
+        const realUser = mUser ? mUser[1] : username;
+        saveUserVpnAccount({
+          userId: ctx.from.id,
+          serverId,
+          protocol: type,
+          username: realUser,
+          password,
+          isTrial: 1,
+          expDays: exp,
+        });
+      }
       await ctx.reply(msg, { parse_mode: 'Markdown' });
     }
   } catch (error) {
@@ -398,6 +435,7 @@ async function executeVpnProvisioning(bot, {
         case 'vless': msg = await createvless(vpnUsername, exp, server.quota, server.iplimit, serverId); break;
         case 'trojan': msg = await createtrojan(vpnUsername, exp, server.quota, server.iplimit, serverId); break;
         case 'ssh': msg = await createssh(vpnUsername, vpnPassword, exp, server.iplimit, serverId); break;
+        case 'noobz': msg = await createnoobz(vpnUsername, vpnPassword, exp, server.quota, server.iplimit, serverId); break;
         default: msg = '❌ *Tipe layanan tidak dikenali.*'; break;
       }
     } else if (actionType === 'renew') {
@@ -406,6 +444,7 @@ async function executeVpnProvisioning(bot, {
         case 'vless': msg = await renewvless(vpnUsername, exp, server.quota, server.iplimit, serverId); break;
         case 'trojan': msg = await renewtrojan(vpnUsername, exp, server.quota, server.iplimit, serverId); break;
         case 'ssh': msg = await renewssh(vpnUsername, exp, server.iplimit, serverId); break;
+        case 'noobz': msg = await renewnoobz(vpnUsername, exp, server.quota, server.iplimit, serverId); break;
         default: msg = '❌ *Tipe layanan tidak dikenali.*'; break;
       }
     }
@@ -453,6 +492,25 @@ Jumlah: Rp${totalHarga.toLocaleString('id-ID')}`, { parse_mode: 'Markdown' }).ca
     userRole,
   ]);
 
+  if (actionType === 'create') {
+    saveUserVpnAccount({
+      userId,
+      serverId,
+      protocol: vpnType,
+      username: vpnUsername,
+      password: vpnPassword || '',
+      isTrial: 0,
+      expDays: exp,
+    });
+  } else if (actionType === 'renew') {
+    extendUserVpnAccount({
+      userId,
+      serverId,
+      protocol: vpnType,
+      username: vpnUsername,
+      addDays: exp,
+    });
+  }
   await afterAccountTransaction({
     userId,
     username,
@@ -614,11 +672,197 @@ async function createDirectVpnQrisOrder(ctx, {
 }
 
 function registerVpnService(bot) {
+  registerUserAccounts(bot);
+  // ========== GANTI PROTOKOL (SWITCH PROTOCOL - LANGSUNG LIST AKUN PAID USER) ==========
+  bot.action('service_switch_proto', async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const userId = ctx.from.id;
+    const now = Math.floor(Date.now() / 1000);
+
+    db.all(
+      `SELECT u.id, u.username, u.protocol, u.server_id, u.expired_at, s.nama_server
+       FROM user_vpn_accounts u
+       LEFT JOIN Server s ON s.id = u.server_id
+       WHERE u.user_id = ?
+         AND u.is_trial = 0
+         AND LOWER(u.username) NOT LIKE 'trial%'
+         AND u.expired_at > ?
+       ORDER BY u.id DESC`,
+      [userId, now],
+      async (err, rows) => {
+        if (err) {
+          return ctx.reply('❌ *Gagal memuat daftar akun Anda.*', { parse_mode: 'Markdown' });
+        }
+        if (!rows || rows.length === 0) {
+          const emptyMsg =
+            '🔄 *GANTI PROTOKOL AKUN*\n\n' +
+            '⚠️ _Anda belum memiliki akun VPN berbayar (Paid) yang aktif._\n' +
+            '_(Catatan: Akun Trial tidak dapat mengganti protokol.)_';
+          const kb = [
+            [{ text: '✏️ Buat Akun Baru', callback_data: 'service_create' }],
+            [{ text: '🔙 Menu Utama', callback_data: 'send_main_menu' }],
+          ];
+          try {
+            return await ctx.editMessageText(emptyMsg, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: kb } });
+          } catch (e) {
+            return await ctx.reply(emptyMsg, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: kb } });
+          }
+        }
+
+        let txt =
+          '🔄 *GANTI PROTOKOL AKUN*\n' +
+          '_Sisa masa aktif, sisa kuota & username tetap dipertahankan._\n\n' +
+          'Pilih akun VPN Anda yang ingin diganti protokolnya:\n\n';
+        const kb = [];
+        rows.forEach((r, idx) => {
+          const expStr = new Date(Number(r.expired_at) * 1000).toLocaleDateString('id-ID');
+          txt += `${idx + 1}. \`${r.username}\` • *${r.protocol.toUpperCase()}*\n   └ 🖥️ ${r.nama_server || 'Server #' + r.server_id} | ⏳ s/d ${expStr}\n`;
+          kb.push([
+            {
+              text: `🔄 ${r.username} (${r.protocol.toUpperCase()} • ${r.nama_server || 'Srv #' + r.server_id})`,
+              callback_data: `myacc_switch_${r.id}`,
+            },
+          ]);
+        });
+        kb.push([{ text: '🔙 Menu Utama', callback_data: 'send_main_menu' }]);
+
+        try {
+          await ctx.editMessageText(txt, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: kb } });
+        } catch (e) {
+          await ctx.reply(txt, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: kb } });
+        }
+      }
+    );
+  });
+
+  bot.action(/^switch_srv_(\d+)$/, async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const serverId = ctx.match[1];
+    userState[ctx.from.id] = { step: 'switch_from', serverId };
+    const kb = [
+      [{ text: 'SSH', callback_data: 'switch_from_ssh' }, { text: 'NoobzVPN', callback_data: 'switch_from_noobz' }],
+      [{ text: 'VMess', callback_data: 'switch_from_vmess' }, { text: 'VLESS', callback_data: 'switch_from_vless' }],
+      [{ text: 'Trojan', callback_data: 'switch_from_trojan' }],
+      [{ text: '🔙 Kembali', callback_data: 'service_switch_proto' }],
+    ];
+    await ctx.editMessageText('📤 Pilih *Protokol Asal* akun Anda saat ini:', {
+      parse_mode: 'Markdown',
+      reply_markup: { inline_keyboard: kb },
+    });
+  });
+
+  bot.action(/^switch_from_(ssh|vmess|vless|trojan|noobz)$/, async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const userId = ctx.from.id;
+    const state = userState[userId];
+    if (!state || !state.serverId) {
+      return ctx.reply('⚠️ *Sesi berakhir. Silakan ulangi dari menu Ganti Protokol.*', { parse_mode: 'Markdown' });
+    }
+    const fromProto = ctx.match[1];
+    state.fromProto = fromProto;
+    state.step = 'switch_to';
+
+    const allProtos = [
+      { key: 'ssh', label: 'SSH' },
+      { key: 'noobz', label: 'NoobzVPN' },
+      { key: 'vmess', label: 'VMess' },
+      { key: 'vless', label: 'VLESS' },
+      { key: 'trojan', label: 'Trojan' },
+    ].filter((p) => p.key !== fromProto);
+
+    const kb = [];
+    for (let i = 0; i < allProtos.length; i += 2) {
+      const row = [{ text: allProtos[i].label, callback_data: `switch_to_${allProtos[i].key}` }];
+      if (allProtos[i + 1]) row.push({ text: allProtos[i + 1].label, callback_data: `switch_to_${allProtos[i + 1].key}` });
+      kb.push(row);
+    }
+    kb.push([{ text: '🔙 Kembali', callback_data: `switch_srv_${state.serverId}` }]);
+
+    await ctx.editMessageText(
+      `📥 Protokol Asal: *${fromProto.toUpperCase()}*\nPilih *Protokol Tujuan* yang diinginkan:`,
+      { parse_mode: 'Markdown', reply_markup: { inline_keyboard: kb } }
+    );
+  });
+
+  bot.action(/^switch_to_(ssh|vmess|vless|trojan|noobz)$/, async (ctx) => {
+    await ctx.answerCbQuery().catch(() => {});
+    const userId = ctx.from.id;
+    const state = userState[userId];
+    if (!state || !state.serverId || !state.fromProto) {
+      return ctx.reply('⚠️ *Sesi berakhir. Silakan ulangi dari menu Ganti Protokol.*', { parse_mode: 'Markdown' });
+    }
+    state.toProto = ctx.match[1];
+
+    if (state.presetUsername) {
+      const check = await verifyAccountOwnership({
+        userId,
+        serverId: state.serverId,
+        protocol: state.fromProto,
+        username: state.presetUsername,
+        requirePaid: true,
+      });
+      if (!check.ok) {
+        delete userState[userId];
+        return ctx.reply(check.reason, { parse_mode: 'Markdown' });
+      }
+      state.username = state.presetUsername;
+      if (state.toProto === 'ssh' || state.toProto === 'noobz') {
+        state.step = 'switch_password';
+        return ctx.reply(
+          `🔑 *Masukkan password baru untuk akun ${state.toProto.toUpperCase()}:*\n_(3-32 karakter huruf/angka tanpa spasi)_`,
+          { parse_mode: 'Markdown' }
+        );
+      }
+      const loadingState = await showLoading(ctx);
+      let outMsg;
+      try {
+        outMsg = await switchProtocol({
+          username: state.username,
+          password: '',
+          fromProto: state.fromProto,
+          toProto: state.toProto,
+          serverId: state.serverId,
+        });
+        if (typeof outMsg === 'string' && outMsg.includes('GANTI PROTOKOL BERHASIL')) {
+          updateSwitchedVpnAccount({
+            userId,
+            serverId: state.serverId,
+            fromProto: state.fromProto,
+            toProto: state.toProto,
+            username: state.username,
+            newPassword: '',
+          });
+        }
+        if (typeof outMsg === 'string' && outMsg.includes('GANTI PROTOKOL BERHASIL')) {
+          updateSwitchedVpnAccount({
+            userId,
+            serverId: state.serverId,
+            fromProto: state.fromProto,
+            toProto: state.toProto,
+            username: state.username,
+            newPassword: '',
+          });
+        }
+      } finally {
+        clearInterval(loadingState.intervalId);
+        try { await ctx.telegram.deleteMessage(ctx.chat.id, loadingState.messageId); } catch (e) {}
+        delete userState[userId];
+      }
+      return ctx.reply(outMsg, { parse_mode: 'Markdown' });
+    }
+
+    state.step = 'switch_username';
+    await ctx.reply(
+      `🔄 Migrasi *${state.fromProto.toUpperCase()} ➡️ ${state.toProto.toUpperCase()}*\n\n👤 *Masukkan username akun Anda yang akan dipindahkan:*`,
+      { parse_mode: 'Markdown' }
+    );
+  });
+
   bot.action('service_create', async (ctx) => handleServiceAction(ctx, 'create'));
   bot.action('service_trial', async (ctx) => handleServiceAction(ctx, 'trial'));
   bot.action('service_renew', async (ctx) => handleServiceAction(ctx, 'renew'));
 
-  const protocols = ['ssh', 'vmess', 'vless', 'trojan'];
+  const protocols = ['ssh', 'vmess', 'vless', 'trojan', 'noobz'];
   for (const proto of protocols) {
     bot.action(`trial_${proto}`, async (ctx) => startSelectServer(ctx, 'trial', proto));
     bot.action(`create_${proto}`, async (ctx) => startSelectServer(ctx, 'create', proto));
@@ -740,7 +984,7 @@ function registerVpnService(bot) {
     });
   });
 
-  bot.action(/^(create|renew|trial)_username_(vmess|vless|trojan|ssh)_(.+)$/, async (ctx) => {
+  bot.action(/^(create|renew|trial)_username_(vmess|vless|trojan|ssh|noobz)_(.+)$/, async (ctx) => {
     await ctx.telegram.answerCbQuery(ctx.callbackQuery.id);
     const [, action, type, serverId] = ctx.match || [];
     if (!action || !type || !serverId) {
@@ -779,8 +1023,8 @@ function registerVpnService(bot) {
                 db.get('SELECT trial_min_saldo, trial_limit_member, trial_limit_reseller FROM ui_config WHERE id = 1', (eCfg, rCfg) => {
                   resolve({
                     minSaldo: Number(rCfg?.trial_min_saldo || 0),
-                    limitMember: rCfg?.trial_limit_member != null ? Number(rCfg.trial_limit_member) : 2,
-                    limitReseller: rCfg?.trial_limit_reseller != null ? Number(rCfg.trial_limit_reseller) : 5,
+                    limitMember: rCfg?.trial_limit_member != null ? Number(rCfg.trial_limit_member) : 3,
+                    limitReseller: rCfg?.trial_limit_reseller != null ? Number(rCfg.trial_limit_reseller) : 10,
                   });
                 });
               });
@@ -841,6 +1085,53 @@ function registerVpnService(bot) {
     }
   });
 
+
+function promptPilihPaketDurasi(ctx, state) {
+  db.get('SELECT nama_server, harga, harga_mingguan, harga_bulanan FROM Server WHERE id = ?', [state.serverId], async (err, srv) => {
+    const hDay = srv ? Number(srv.harga || 0) : 0;
+    const hWeek = srv && Number(srv.harga_mingguan) > 0 ? Number(srv.harga_mingguan) : hDay * 7;
+    const hMonth = srv && Number(srv.harga_bulanan) > 0 ? Number(srv.harga_bulanan) : hDay * 30;
+    state.step = `select_durasi_${state.action}_${state.type}`;
+    await ctx.reply(
+      `⏳ *Pilih Paket Masa Aktif* (${srv ? srv.nama_server : ''})\n\n` +
+      `📅 *Harian:* Rp ${hDay.toLocaleString('id-ID')}/hari _(1-6 hari, input 7 = otomatis Mingguan)_\n` +
+      `📆 *Mingguan:* Rp ${hWeek.toLocaleString('id-ID')}/minggu _(1-4 minggu, input 5 = otomatis 1 Bulan)_\n` +
+      `🗓️ *Bulanan:* Rp ${hMonth.toLocaleString('id-ID')}/bulan _(1-3 bulan)_`,
+      {
+        parse_mode: 'Markdown',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '📅 Harian', callback_data: 'durasi_mode_harian' },
+              { text: '📆 Mingguan', callback_data: 'durasi_mode_mingguan' },
+              { text: '🗓️ Bulanan', callback_data: 'durasi_mode_bulanan' },
+            ],
+          ],
+        },
+      }
+    );
+  });
+}
+
+
+  bot.action(/durasi_mode_(harian|mingguan|bulanan)/, async (ctx) => {
+    await ctx.answerCbQuery();
+    const userId = ctx.from.id;
+    const state = userState[userId];
+    if (!state || !state.serverId) {
+      return ctx.reply('⚠️ *Sesi pembelian berakhir. Silahkan ulangi dari menu utama.*', { parse_mode: 'Markdown' });
+    }
+    const mode = ctx.match[1];
+    state.durasiMode = mode;
+    state.step = `exp_${state.action}_${state.type}`;
+    const promptMap = {
+      harian: '📅 *Mode Harian*\nMasukkan jumlah hari (*1 - 6* hari).\n_Catatan: Jika input *7*, otomatis aktif paket Mingguan (7 hari)._',
+      mingguan: '📆 *Mode Mingguan*\nMasukkan jumlah minggu (*1 - 4* minggu).\n_Catatan: Jika input *5*, otomatis aktif paket 1 Bulan (30 hari)._',
+      bulanan: '🗓️ *Mode Bulanan*\nMasukkan jumlah bulan (*1 - 3* bulan).',
+    };
+    await ctx.reply(promptMap[mode], { parse_mode: 'Markdown' });
+  });
+
   bot.on('text', async (ctx, next) => {
     const userId = ctx.from.id;
     const teks = ctx.message?.text?.trim();
@@ -848,6 +1139,79 @@ function registerVpnService(bot) {
 
     if (!teks || teks.startsWith('/') || !state || !state.step) {
       return next();
+    }
+
+    if (state.step === 'switch_username') {
+      if (teks.length < 3 || teks.length > 32 || /[^a-zA-Z0-9_]/.test(teks)) {
+        return ctx.reply('❌ *Username tidak valid. Gunakan huruf, angka, atau underscore (3-32 karakter).*', { parse_mode: 'Markdown' });
+      }
+      const checkOwn = await verifyAccountOwnership({
+        userId,
+        serverId: state.serverId,
+        protocol: state.fromProto,
+        username: teks,
+        requirePaid: true,
+      });
+      if (!checkOwn.ok) {
+        delete userState[userId];
+        return ctx.reply(checkOwn.reason, { parse_mode: 'Markdown' });
+      }
+      state.username = teks;
+      if (state.toProto === 'ssh' || state.toProto === 'noobz') {
+        state.step = 'switch_password';
+        return ctx.reply(
+          `🔑 *Masukkan password baru untuk akun ${state.toProto.toUpperCase()}:*\n_(Hanya huruf dan angka tanpa spasi)_`,
+          { parse_mode: 'Markdown' }
+        );
+      }
+      const loadingState = await showLoading(ctx);
+      let outMsg;
+      try {
+        outMsg = await switchProtocol({
+          username: state.username,
+          password: '',
+          fromProto: state.fromProto,
+          toProto: state.toProto,
+          serverId: state.serverId,
+        });
+      } finally {
+        clearInterval(loadingState.intervalId);
+        try { await ctx.telegram.deleteMessage(ctx.chat.id, loadingState.messageId); } catch (e) {}
+        delete userState[userId];
+      }
+      return ctx.reply(outMsg, { parse_mode: 'Markdown' });
+    }
+
+    if (state.step === 'switch_password') {
+      if (/[^a-zA-Z0-9]/.test(teks) || teks.length < 3 || teks.length > 32) {
+        return ctx.reply('❌ *Password tidak valid. Gunakan 3-32 karakter huruf/angka tanpa spasi.*', { parse_mode: 'Markdown' });
+      }
+      const loadingState = await showLoading(ctx);
+      let outMsg;
+      try {
+        outMsg = await switchProtocol({
+          username: state.username,
+          password: teks,
+          fromProto: state.fromProto,
+          toProto: state.toProto,
+          serverId: state.serverId,
+        });
+        if (typeof outMsg === 'string' && outMsg.includes('GANTI PROTOKOL BERHASIL')) {
+          updateSwitchedVpnAccount({
+            userId,
+            serverId: state.serverId,
+            fromProto: state.fromProto,
+            toProto: state.toProto,
+            username: state.username,
+            newPassword: teks,
+          });
+        }
+      } finally {
+        clearInterval(loadingState.intervalId);
+        try { await ctx.telegram.deleteMessage(ctx.chat.id, loadingState.messageId); } catch (e) {}
+        delete userState[userId];
+      }
+      return ctx.reply(outMsg, { parse_mode: 'Markdown' });
     }
 
     if (state.step.startsWith('username_')) {
@@ -858,13 +1222,25 @@ function registerVpnService(bot) {
       if (/[^a-zA-Z0-9]/.test(state.username)) {
         return ctx.reply('❌ *Username tidak boleh mengandung karakter khusus atau spasi.*', { parse_mode: 'Markdown' });
       }
+      if (state.action === 'renew') {
+        const ownRenew = await verifyAccountOwnership({
+          userId,
+          serverId: state.serverId,
+          protocol: state.type,
+          username: state.username,
+          requirePaid: true,
+        });
+        if (!ownRenew.ok) {
+          delete userState[userId];
+          return ctx.reply(ownRenew.reason, { parse_mode: 'Markdown' });
+        }
+      }
 
-      if (state.action === 'create' && state.type === 'ssh') {
+      if (state.action === 'create' && (state.type === 'ssh' || state.type === 'noobz')) {
         state.step = `password_${state.action}_${state.type}`;
         await ctx.reply('🔑 *Masukkan password:*', { parse_mode: 'Markdown' });
       } else {
-        state.step = `exp_${state.action}_${state.type}`;
-        await ctx.reply('⏳ *Masukkan masa aktif (hari):*', { parse_mode: 'Markdown' });
+        promptPilihPaketDurasi(ctx, state);
       }
       return;
     }
@@ -874,31 +1250,80 @@ function registerVpnService(bot) {
       if (/[^a-zA-Z0-9]/.test(state.password)) {
         return ctx.reply('❌ *Password tidak boleh mengandung karakter khusus atau spasi.*', { parse_mode: 'Markdown' });
       }
-      state.step = `exp_${state.action}_${state.type}`;
-      await ctx.reply('⏳ *Masukkan masa aktif (hari):*', { parse_mode: 'Markdown' });
+      promptPilihPaketDurasi(ctx, state);
       return;
     }
 
     if (state.step.startsWith('exp_')) {
-      if (!/^\d+$/.test(teks)) {
-        return ctx.reply('❌ *Masa aktif tidak valid. Masukkan angka yang valid.*', { parse_mode: 'Markdown' });
+      const normTeks = teks.trim().toLowerCase();
+      if (!/^\d+$/.test(normTeks)) {
+        return ctx.reply('❌ *Input tidak valid. Masukkan angka sesuai paket yang dipilih.*', { parse_mode: 'Markdown' });
       }
-      const exp = parseInt(teks, 10);
-      if (isNaN(exp) || exp <= 0) {
-        return ctx.reply('❌ *Masa aktif tidak valid. Masukkan angka yang valid.*', { parse_mode: 'Markdown' });
+      const angka = parseInt(normTeks, 10);
+      if (isNaN(angka) || angka <= 0) {
+        return ctx.reply('❌ *Jumlah harus lebih dari 0.*', { parse_mode: 'Markdown' });
       }
-      if (exp > 365) {
-        return ctx.reply('❌ *Masa aktif tidak boleh lebih dari 365 hari.*', { parse_mode: 'Markdown' });
-      }
-      state.exp = exp;
 
-      db.get('SELECT quota, iplimit, harga, nama_server, domain FROM Server WHERE id = ?', [state.serverId], async (err, server) => {
+      const mode = state.durasiMode || 'harian';
+      let exp = 0;
+      let paketAktif = mode;
+      let jumlahUnit = angka;
+      let infoKonversi = '';
+
+      if (mode === 'harian') {
+        if (angka === 7) {
+          paketAktif = 'mingguan';
+          jumlahUnit = 1;
+          exp = 7;
+          infoKonversi = 'ℹ️ _Input 7 hari otomatis dialihkan ke paket Mingguan (7 hari)._\n';
+        } else if (angka >= 1 && angka <= 6) {
+          paketAktif = 'harian';
+          jumlahUnit = angka;
+          exp = angka;
+        } else {
+          return ctx.reply('❌ *Batas Harian maksimal 6 hari* (atau input *7* untuk otomatis Mingguan).', { parse_mode: 'Markdown' });
+        }
+      } else if (mode === 'mingguan') {
+        if (angka === 5) {
+          paketAktif = 'bulanan';
+          jumlahUnit = 1;
+          exp = 30;
+          infoKonversi = 'ℹ️ _Input 5 minggu otomatis dialihkan ke paket 1 Bulan (30 hari)._\n';
+        } else if (angka >= 1 && angka <= 4) {
+          paketAktif = 'mingguan';
+          jumlahUnit = angka;
+          exp = angka * 7;
+        } else {
+          return ctx.reply('❌ *Batas Mingguan maksimal 4 minggu* (atau input *5* untuk otomatis 1 Bulan).', { parse_mode: 'Markdown' });
+        }
+      } else if (mode === 'bulanan') {
+        if (angka >= 1 && angka <= 3) {
+          paketAktif = 'bulanan';
+          jumlahUnit = angka;
+          exp = angka * 30;
+        } else {
+          return ctx.reply('❌ *Batas Bulanan maksimal 3 bulan (90 hari).*', { parse_mode: 'Markdown' });
+        }
+      }
+
+      state.exp = exp;
+      state.paketAktif = paketAktif;
+      state.jumlahUnit = jumlahUnit;
+      state.infoKonversi = infoKonversi;
+      db.get('SELECT quota, iplimit, harga, harga_mingguan, harga_bulanan, nama_server, domain FROM Server WHERE id = ?', [state.serverId], async (err, server) => {
         if (err || !server) {
           delete userState[userId];
           return ctx.reply('❌ *Server tidak ditemukan.*', { parse_mode: 'Markdown' });
         }
 
         let totalHarga = server.harga * state.exp;
+        if (state.paketAktif === 'mingguan') {
+          const unitWeek = Number(server.harga_mingguan) > 0 ? Number(server.harga_mingguan) : server.harga * 7;
+          totalHarga = unitWeek * (state.jumlahUnit || 1);
+        } else if (state.paketAktif === 'bulanan') {
+          const unitMonth = Number(server.harga_bulanan) > 0 ? Number(server.harga_bulanan) : server.harga * 30;
+          totalHarga = unitMonth * (state.jumlahUnit || 1);
+        }
 
         const userRole = await new Promise((resolve) => {
           db.get('SELECT role FROM users WHERE user_id = ?', [userId], (errRole, row) => {
