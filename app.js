@@ -1,7 +1,9 @@
+const { evaluateMonthlyResellers } = require('./src/resellerCycle');
 const express = require('express');
 const { Telegraf } = require('telegraf');
 const { BOT_TOKEN, port, logger, userState, DANA_WEBHOOK_SECRET } = require('./src/config');
 const { applySafetyWrappers } = require('./src/utils');
+const { getUserRestriction, touchUserActivity, runAutoKickInactiveUsers } = require('./modules/adminAccounts');
 const { registerMenu } = require('./src/menu');
 const { registerVpnService } = require('./src/vpnService');
 const { registerSewaScript } = require('./src/sewaScript');
@@ -13,6 +15,7 @@ const {
   handleDepositState,
 } = require('./src/topup');
 const { registerAdminMenu } = require('./src/adminMenu');
+const { registerAdminSystem } = require('./src/adminSystem');
 const { registerGopayRoutes, registerGopayBotHandlers } = require('./src/gopay');
 const {
   registerAdminServer,
@@ -57,6 +60,7 @@ registerSewaScript(bot);
 registerTopup(bot);
 registerGopayBotHandlers(bot, { logger });
 registerAdminMenu(bot);
+registerAdminSystem(bot);
 registerAdminServer(bot);
 registerAdminUser(bot);
 
@@ -166,6 +170,7 @@ app.listen(port, '0.0.0.0')
         setInterval(() => {
           logger.info('🔁 Menjalankan pengecekan downgrade reseller...');
           downgradeInactiveResellers(bot);
+          if (typeof db !== 'undefined' && typeof adminIds !== 'undefined') evaluateMonthlyResellers(bot, db, adminIds);
         }, 6 * 60 * 60 * 1000);
       })
       .catch((err) => logger.error('Bot failed to launch:', err));
@@ -174,3 +179,6 @@ app.listen(port, '0.0.0.0')
     logger.error('Express failed to start:', err.message);
     bot.launch().catch((e) => logger.error('Bot fallback launch error:', e.message));
   });
+
+setInterval(() => { runAutoKickInactiveUsers().catch(() => {}); }, 60 * 60 * 1000);
+setTimeout(() => { runAutoKickInactiveUsers().catch(() => {}); }, 15000);
